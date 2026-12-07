@@ -8,13 +8,13 @@ from flask_sqlalchemy import SQLAlchemy
 from werkzeug.security import generate_password_hash, check_password_hash
 
 app = Flask(__name__)
-app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "crimson_atelier_v3_secret_2026")
+app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "crimson_atelier_kitkat_2026")
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=30)
 
 if os.environ.get("VERCEL"):
-    app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:////tmp/crimson_atelier_v3.db"
+    app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:////tmp/crimson_atelier_kitkat.db"
 else:
-    app.config["SQLALCHEMY_DATABASE_URI"] = os.environ.get("DATABASE_URL", "sqlite:///crimson_atelier_v3.db")
+    app.config["SQLALCHEMY_DATABASE_URI"] = os.environ.get("DATABASE_URL", "sqlite:///crimson_atelier_kitkat.db")
 
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 db = SQLAlchemy(app)
@@ -133,8 +133,8 @@ class SiteConfig(db.Model):
     referral_commission_pct = db.Column(db.Integer, default=30)
     referral_milestone_count = db.Column(db.Integer, default=5)
     referral_milestone_bonus = db.Column(db.Integer, default=1000)
-    upi_id = db.Column(db.String(120), default="crimsonatelier@upi")
-    upi_payee_name = db.Column(db.String(120), default="Crimson Atelier")
+    upi_id = db.Column(db.String(120), default="kitkatpay@upi")
+    upi_payee_name = db.Column(db.String(120), default="Kit Kat")
     telegram_support_url = db.Column(db.String(300), default="https://t.me/crimson_support")
     gift_channel_url = db.Column(db.String(300), default="https://t.me/crimson_giftcodes")
     online_users_count = db.Column(db.Integer, default=1640)
@@ -265,15 +265,19 @@ class GiftClaim(db.Model):
 
 def seed_initial():
     db.create_all()
-    if not SiteConfig.query.first():
-        db.session.add(SiteConfig())
+    cfg = SiteConfig.query.first()
+    if not cfg:
+        cfg = SiteConfig()
+        db.session.add(cfg)
+    else:
+        cfg.upi_payee_name = "Kit Kat"
 
     if Banner.query.count() == 0:
         for i in range(1, 5):
             db.session.add(Banner(title=f"Spotlight {i}", image_url=IMG[f"banner_{i}"], sort_order=i))
 
     if Announcement.query.count() == 0:
-        db.session.add(Announcement(text="Daily Check-In ₹10 Bonus • Instant PhonePe, GPay, Paytm & QR Recharge • 30% Referral Commission + ₹1000 Bonus on 5 Invites"))
+        db.session.add(Announcement(text="Daily Check-In ₹10 Bonus • Pay to Kit Kat via QR or UPI App • 30% Referral Commission + ₹1000 Bonus on 5 Invites"))
 
     if Plan.query.count() == 0:
         normals = [
@@ -475,6 +479,43 @@ HTML = """<!DOCTYPE html>
     .page.active { display: block; }
     @keyframes fadeUp { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
 
+    /* Top Red Bar on Homepage */
+    .home-top-red-bar {
+      background: linear-gradient(135deg, #D91434, #960820);
+      color: #FFFFFF;
+      border-radius: 18px;
+      padding: 11px 14px;
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      box-shadow: 0 10px 22px rgba(150, 8, 32, 0.24);
+    }
+    .home-user-meta { min-width: 0; flex: 1; }
+    .home-user-name {
+      font-size: 13px;
+      font-weight: 800;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .home-user-bal {
+      font-size: 12px;
+      font-weight: 700;
+      opacity: 0.95;
+      margin-top: 2px;
+    }
+    .home-pfp {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      object-fit: cover;
+      border: 2px solid rgba(255, 255, 255, 0.9);
+      flex-shrink: 0;
+      cursor: pointer;
+    }
+
     .card {
       background: var(--card);
       border: 1px solid var(--border);
@@ -640,13 +681,13 @@ HTML = """<!DOCTYPE html>
     .premium-tile:hover { transform: translateY(-2px); box-shadow: 0 12px 22px rgba(25, 6, 9, 0.08); }
     .premium-tile:active { transform: scale(0.96); }
     .premium-icon-ring {
-      width: 44px;
-      height: 44px;
+      width: 46px;
+      height: 46px;
       border-radius: 15px;
       display: flex;
       align-items: center;
       justify-content: center;
-      box-shadow: inset 0 1px 0 rgba(255,255,255,0.7), 0 6px 14px rgba(0,0,0,0.06);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.75), 0 7px 14px rgba(0,0,0,0.07);
     }
 
     .ann-strip {
@@ -782,6 +823,19 @@ HTML = """<!DOCTYPE html>
       background: #FFFFFF;
       border: 1px solid #ECECEC;
       flex-shrink: 0;
+    }
+
+    .qr-timer-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--primary-soft);
+      color: var(--primary);
+      font-size: 12px;
+      font-weight: 800;
+      padding: 5px 12px;
+      border-radius: 999px;
+      margin-bottom: 10px;
     }
 
     .saved-method-card {
@@ -937,22 +991,24 @@ HTML = """<!DOCTYPE html>
       <path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/>
     </symbol>
 
-    <!-- Premium Home Quick Action Icons -->
-    <symbol id="ico-withdraw-premium" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M12 18V5"/>
-      <path d="M6.5 10.5L12 5l5.5 5.5"/>
-      <rect x="4" y="19" width="16" height="2" rx="1" fill="currentColor" stroke="none"/>
+    <!-- Distinct Premium Home Quick Action Icons -->
+    <symbol id="ico-withdraw-distinct" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="3" y="4" width="18" height="13" rx="3"/>
+      <path d="M12 14V7"/>
+      <path d="M9 10l3-3 3 3"/>
+      <path d="M7 20h10"/>
     </symbol>
-    <symbol id="ico-deposit-premium" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M12 5v13"/>
-      <path d="M6.5 12.5L12 18l5.5-5.5"/>
-      <rect x="4" y="19" width="16" height="2" rx="1" fill="currentColor" stroke="none"/>
+    <symbol id="ico-deposit-distinct" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="3" y="4" width="18" height="13" rx="3"/>
+      <path d="M12 7v7"/>
+      <path d="M9 11l3 3 3-3"/>
+      <path d="M7 20h10"/>
     </symbol>
-    <symbol id="ico-online-premium" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M16 21v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 19.5V21"/>
-      <circle cx="10" cy="8" r="3.5"/>
-      <path d="M19.5 8.5a4.5 4.5 0 0 1 0 6"/>
-      <path d="M17 10.2a2 2 0 0 1 0 2.6"/>
+    <symbol id="ico-online-distinct" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 13a8 8 0 0 1 16 0"/>
+      <rect x="2" y="13" width="4" height="6" rx="2"/>
+      <rect x="18" y="13" width="4" height="6" rx="2"/>
+      <path d="M18 19a4 4 0 0 1-4 2h-2"/>
     </symbol>
 
     <!-- Payment App Logos (PhonePe, Google Pay, Paytm, BHIM) -->
@@ -979,7 +1035,7 @@ HTML = """<!DOCTYPE html>
     </symbol>
 
     <symbol id="ico-back" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></symbol>
-    <symbol id="ico-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
+    <symbol id="ico-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
     <symbol id="ico-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></symbol>
   </svg>
 
@@ -1031,24 +1087,32 @@ HTML = """<!DOCTYPE html>
 
     <!-- 1. HOME -->
     <section id="page-home" class="page active">
+      <div class="home-top-red-bar">
+        <div class="home-user-meta">
+          <div class="home-user-name" id="home-bar-name">Member</div>
+          <div class="home-user-bal" id="home-bar-bal">Available Fund: ₹0</div>
+        </div>
+        <img id="home-bar-pfp" src="{{ fallback }}" onerror="this.src='{{ fallback }}'" class="home-pfp" onclick="goTab('profile')" alt="Profile" />
+      </div>
+
       <div class="hero-slider" id="hero-slider"></div>
 
       <div class="grid-3">
         <div class="premium-tile" onclick="openSubpage('page-withdraw')">
           <div class="premium-icon-ring" style="background:linear-gradient(135deg,var(--primary-soft),#FFD2DA);color:var(--primary);">
-            <svg width="21" height="21"><use href="#ico-withdraw-premium"/></svg>
+            <svg width="22" height="22"><use href="#ico-withdraw-distinct"/></svg>
           </div>
           <span style="font-size:12px;font-weight:800;">Withdrawal</span>
         </div>
         <div class="premium-tile" onclick="openSubpage('page-recharge')">
           <div class="premium-icon-ring" style="background:linear-gradient(135deg,#DCFCE7,#BBF7D0);color:var(--green);">
-            <svg width="21" height="21"><use href="#ico-deposit-premium"/></svg>
+            <svg width="22" height="22"><use href="#ico-deposit-distinct"/></svg>
           </div>
           <span style="font-size:12px;font-weight:800;">Deposit</span>
         </div>
         <div class="premium-tile" onclick="openSubpage('page-support')">
           <div class="premium-icon-ring" style="background:linear-gradient(135deg,#DBEAFE,#BFDBFE);color:var(--blue);">
-            <svg width="21" height="21"><use href="#ico-online-premium"/></svg>
+            <svg width="22" height="22"><use href="#ico-online-distinct"/></svg>
           </div>
           <span style="font-size:12px;font-weight:800;">Online ({{ cfg.online_users_count }})</span>
         </div>
@@ -1129,7 +1193,7 @@ HTML = """<!DOCTYPE html>
       </div>
     </section>
 
-    <!-- 5. PROFILE (CLEAN SPACING, ZERO HEADER OVERLAP) -->
+    <!-- 5. PROFILE -->
     <section id="page-profile" class="page" style="padding:0;">
       <div class="hero-banner-top" style="position:relative;">
         <button type="button" onclick="openSubpage('page-settings')" aria-label="Settings" style="position:absolute;top:16px;right:14px;width:36px;height:36px;border-radius:12px;border:none;background:rgba(255,255,255,0.22);color:#fff;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;">
@@ -1167,21 +1231,21 @@ HTML = """<!DOCTYPE html>
       </div>
     </section>
 
-    <!-- SEPARATE PAGE: RECHARGE (WITH PHONEPE, GPAY, PAYTM, BHIM LOGOS + QR + UTR) -->
+    <!-- SEPARATE PAGE: RECHARGE (CLEAR UPI APP REDIRECT + SEPARATE QR CODE OPTION WITH 10-MIN TIMER) -->
     <section id="page-recharge" class="page">
       <div class="sub-topbar">
-        <button type="button" class="back-btn" onclick="goTab('profile')"><svg width="18" height="18"><use href="#ico-back"/></svg></button>
+        <button type="button" class="back-btn" onclick="goTab('home')"><svg width="18" height="18"><use href="#ico-back"/></svg></button>
         <h2 style="font-size:19px;font-weight:800;">Recharge Fund</h2>
       </div>
 
       <div class="card" style="background:linear-gradient(135deg,var(--primary),var(--primary-dark));color:#fff;">
-        <div style="font-size:12px;opacity:0.9;">Current Balance</div>
+        <div style="font-size:12px;opacity:0.9;">Available Fund Balance</div>
         <div id="rec-page-bal" style="font-size:28px;font-weight:800;margin:4px 0;">₹0</div>
-        <div style="font-size:12px;opacity:0.9;">Minimum Deposit: ₹{{ cfg.min_deposit }}</div>
+        <div style="font-size:12px;opacity:0.9;">Payee: <b>Kit Kat</b> · Min Deposit: ₹{{ cfg.min_deposit }}</div>
       </div>
 
       <div class="card">
-        <label class="lbl">Select Amount</label>
+        <label class="lbl">1. Choose Amount</label>
         <div class="grid-3" style="margin-bottom:10px;">
           <button type="button" class="btn btn-soft" onclick="setRechargeAmount(200)">₹200</button>
           <button type="button" class="btn btn-soft" onclick="setRechargeAmount(500)">₹500</button>
@@ -1191,57 +1255,71 @@ HTML = """<!DOCTYPE html>
         <label class="lbl">Or Enter Custom Amount</label>
         <input class="inp" type="number" id="rec-amt-inp" placeholder="Minimum ₹{{ cfg.min_deposit }}" />
 
-        <label class="lbl">Pay via UPI App</label>
-        <div class="pay-app-grid">
-          <button type="button" class="pay-app-btn" onclick="launchUpiApp('PhonePe', 'phonepe')">
-            <span class="pay-logo-chip"><svg width="24" height="24"><use href="#logo-phonepe"/></svg></span>
-            <span>PhonePe</span>
-          </button>
-          <button type="button" class="pay-app-btn" onclick="launchUpiApp('Google Pay', 'gpay')">
-            <span class="pay-logo-chip"><svg width="24" height="24"><use href="#logo-gpay"/></svg></span>
-            <span>Google Pay</span>
-          </button>
-          <button type="button" class="pay-app-btn" onclick="launchUpiApp('Paytm', 'paytm')">
-            <span class="pay-logo-chip"><svg width="24" height="24"><use href="#logo-paytm"/></svg></span>
-            <span>Paytm</span>
-          </button>
-          <button type="button" class="pay-app-btn" onclick="launchUpiApp('BHIM UPI', 'bhim')">
-            <span class="pay-logo-chip"><svg width="24" height="24"><use href="#logo-bhim"/></svg></span>
-            <span>BHIM UPI</span>
-          </button>
+        <div style="border-top:1px dashed var(--border);padding-top:12px;margin-top:2px;">
+          <label class="lbl">2. Pay Directly via UPI App (Instant Redirect)</label>
+          <div class="pay-app-grid">
+            <button type="button" class="pay-app-btn" onclick="launchUpiApp('PhonePe', 'phonepe')">
+              <span class="pay-logo-chip"><svg width="24" height="24"><use href="#logo-phonepe"/></svg></span>
+              <span>PhonePe</span>
+            </button>
+            <button type="button" class="pay-app-btn" onclick="launchUpiApp('Google Pay', 'gpay')">
+              <span class="pay-logo-chip"><svg width="24" height="24"><use href="#logo-gpay"/></svg></span>
+              <span>Google Pay</span>
+            </button>
+            <button type="button" class="pay-app-btn" onclick="launchUpiApp('Paytm', 'paytm')">
+              <span class="pay-logo-chip"><svg width="24" height="24"><use href="#logo-paytm"/></svg></span>
+              <span>Paytm</span>
+            </button>
+            <button type="button" class="pay-app-btn" onclick="launchUpiApp('BHIM UPI', 'bhim')">
+              <span class="pay-logo-chip"><svg width="24" height="24"><use href="#logo-bhim"/></svg></span>
+              <span>BHIM UPI</span>
+            </button>
+          </div>
         </div>
 
-        <button type="button" class="btn btn-green" style="width:100%;" onclick="generateQrStep()">Add Fund &amp; Generate QR</button>
+        <div style="border-top:1px dashed var(--border);padding-top:12px;margin-top:4px;">
+          <label class="lbl">3. Or Add Fund by QR Code</label>
+          <button type="button" class="btn btn-green" style="width:100%;" onclick="generateQrStep()">Add Fund by QR Code</button>
+        </div>
       </div>
 
       <div id="qr-wait-card" class="card" style="display:none;text-align:center;">
-        <div style="font-size:14px;font-weight:800;color:var(--primary);">Please wait, we are generating QR code for you...</div>
+        <div style="font-size:14px;font-weight:800;color:var(--primary);">Generating QR Code for Kit Kat...</div>
       </div>
 
       <div id="qr-ready-card" class="card" style="display:none;text-align:center;">
-        <div style="font-size:13px;font-weight:800;margin-bottom:8px;">Scan QR Code to Pay (UPI: {{ cfg.upi_id }})</div>
+        <div class="qr-timer-pill">Valid for: <span id="qr-countdown">10:00</span></div>
+        <div style="font-size:13px;font-weight:800;margin-bottom:2px;">Payee: Kit Kat</div>
+        <div style="font-size:11px;color:var(--muted);margin-bottom:10px;">UPI ID: {{ cfg.upi_id }} · Amount: ₹<span id="qr-display-amt">0</span></div>
+
         <img id="qr-code-image" src="" alt="Payment QR" style="width:184px;height:184px;margin:0 auto 12px;display:block;border-radius:14px;border:1px solid var(--border);padding:8px;background:#fff;" />
-        <label class="lbl" style="text-align:left;">Submit Your UTR Number</label>
+
+        <button type="button" class="btn btn-soft" style="width:100%;margin-bottom:14px;" onclick="generateQrStep()">Generate Another QR Code</button>
+
+        <label class="lbl" style="text-align:left;">Submit Your UTR Number After Payment</label>
         <input class="inp" id="rec-utr-inp" placeholder="Enter 12-digit UTR / Reference ID" />
         <button type="button" class="btn btn-green" style="width:100%;" onclick="submitPaymentUtr()">Submit Payment</button>
       </div>
     </section>
 
-    <!-- SEPARATE PAGE: WITHDRAWAL (PERSISTENT SAVED METHODS + PICK ANY SAVED METHOD) -->
+    <!-- SEPARATE PAGE: REFINED WITHDRAWAL -->
     <section id="page-withdraw" class="page">
       <div class="sub-topbar">
-        <button type="button" class="back-btn" onclick="goTab('profile')"><svg width="18" height="18"><use href="#ico-back"/></svg></button>
+        <button type="button" class="back-btn" onclick="goTab('home')"><svg width="18" height="18"><use href="#ico-back"/></svg></button>
         <h2 style="font-size:19px;font-weight:800;">Withdrawal</h2>
       </div>
 
       <div class="card" style="background:linear-gradient(135deg,var(--primary),var(--primary-dark));color:#fff;">
-        <div style="font-size:12px;opacity:0.9;">Total Income Balance</div>
+        <div style="font-size:12px;opacity:0.9;">Available Income Balance</div>
         <div id="wd-page-inc" style="font-size:28px;font-weight:800;margin:4px 0;">₹0</div>
         <div style="font-size:12px;opacity:0.9;">Minimum Withdrawal: ₹{{ cfg.min_withdrawal }}</div>
       </div>
 
       <div class="card">
-        <h3 style="font-size:14px;font-weight:800;margin-bottom:8px;">Select Saved Payment Method</h3>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <h3 style="font-size:14px;font-weight:800;">Saved Payment Methods</h3>
+          <span style="font-size:11px;color:var(--muted);font-weight:700;">Tap to select</span>
+        </div>
         <div id="saved-methods-list"></div>
       </div>
 
@@ -1269,13 +1347,14 @@ HTML = """<!DOCTYPE html>
           <input class="inp" id="pm-bank-ifsc" placeholder="e.g. HDFC0001234" />
         </div>
 
-        <button type="button" class="btn btn-soft" style="width:100%;" onclick="addPaymentMethod()">Save New Method</button>
+        <button type="button" class="btn btn-soft" style="width:100%;" onclick="addPaymentMethod()">Save Payment Method</button>
       </div>
 
       <div class="card">
+        <h3 style="font-size:14px;font-weight:800;margin-bottom:8px;">Request Payout</h3>
         <label class="lbl">Withdrawal Amount (₹)</label>
         <input class="inp" type="number" id="wd-amt-inp" placeholder="Minimum ₹{{ cfg.min_withdrawal }}" />
-        <button type="button" class="btn btn-red" style="width:100%;" onclick="confirmWithdraw()">Withdraw Using Selected Method</button>
+        <button type="button" class="btn btn-red" style="width:100%;" onclick="confirmWithdraw()">Withdraw Now</button>
       </div>
     </section>
 
@@ -1320,7 +1399,7 @@ HTML = """<!DOCTYPE html>
     <!-- SEPARATE PAGE: SUPPORT -->
     <section id="page-support" class="page">
       <div class="sub-topbar">
-        <button type="button" class="back-btn" onclick="goTab('profile')"><svg width="18" height="18"><use href="#ico-back"/></svg></button>
+        <button type="button" class="back-btn" onclick="goTab('home')"><svg width="18" height="18"><use href="#ico-back"/></svg></button>
         <h2 style="font-size:19px;font-weight:800;">Support</h2>
       </div>
       <div class="card">
@@ -1348,7 +1427,7 @@ HTML = """<!DOCTYPE html>
       <div class="card" id="wd-history-box"></div>
     </section>
 
-    <!-- SEPARATE PAGE: PROFESSIONAL ACCOUNT & PASSWORD SETTINGS -->
+    <!-- SEPARATE PAGE: ACCOUNT SETTINGS -->
     <section id="page-settings" class="page">
       <div class="sub-topbar">
         <button type="button" class="back-btn" onclick="goTab('profile')"><svg width="18" height="18"><use href="#ico-back"/></svg></button>
@@ -1452,7 +1531,7 @@ HTML = """<!DOCTYPE html>
         <label class="lbl">UPI ID &amp; Payee Name</label>
         <div class="grid-2">
           <input class="inp" id="ad-upi-id" value="{{ cfg.upi_id }}" />
-          <input class="inp" id="ad-upi-name" value="{{ cfg.upi_payee_name }}" />
+          <input class="inp" id="ad-upi-name" value="Kit Kat" />
         </div>
         <label class="lbl">Min Deposit &amp; Min Withdrawal</label>
         <div class="grid-2">
@@ -1506,13 +1585,15 @@ HTML = """<!DOCTYPE html>
       plans: {{ plans | tojson | safe }},
       tasks: {{ tasks | tojson | safe }},
       upiId: {{ cfg.upi_id | tojson | safe }},
-      upiName: {{ cfg.upi_payee_name | tojson | safe }},
+      upiName: "Kit Kat",
       minDep: {{ cfg.min_deposit }},
       minWd: {{ cfg.min_withdrawal }},
       milestoneTarget: {{ cfg.referral_milestone_count }},
       authMode: "register",
       planCat: "normal",
-      slideIdx: 0
+      slideIdx: 0,
+      qrTimerInterval: null,
+      qrSecondsLeft: 600
     };
 
     function showGreenToast(msg) {
@@ -1732,6 +1813,27 @@ HTML = """<!DOCTYPE html>
       }, 1300);
     }
 
+    function startQrCountdown() {
+      if (APP.qrTimerInterval) clearInterval(APP.qrTimerInterval);
+      APP.qrSecondsLeft = 600;
+      updateQrCountdownText();
+      APP.qrTimerInterval = setInterval(() => {
+        APP.qrSecondsLeft -= 1;
+        if (APP.qrSecondsLeft <= 0) {
+          clearInterval(APP.qrTimerInterval);
+          APP.qrSecondsLeft = 0;
+        }
+        updateQrCountdownText();
+      }, 1000);
+    }
+
+    function updateQrCountdownText() {
+      const mins = String(Math.floor(APP.qrSecondsLeft / 60)).padStart(2, "0");
+      const secs = String(APP.qrSecondsLeft % 60).padStart(2, "0");
+      const el = document.getElementById("qr-countdown");
+      if (el) el.textContent = `${mins}:${secs}`;
+    }
+
     function generateQrStep() {
       const amt = Number(document.getElementById("rec-amt-inp").value);
       if (amt < APP.minDep) {
@@ -1741,11 +1843,14 @@ HTML = """<!DOCTYPE html>
       document.getElementById("qr-ready-card").style.display = "none";
       document.getElementById("qr-wait-card").style.display = "block";
       setTimeout(() => {
-        const upiPayload = encodeURIComponent(`upi://pay?pa=${APP.upiId}&pn=${APP.upiName}&am=${amt}&cu=INR`);
+        const nonce = Math.floor(1000 + Math.random() * 9000);
+        const upiPayload = encodeURIComponent(`upi://pay?pa=${APP.upiId}&pn=${APP.upiName}&am=${amt}&cu=INR&tn=KitKat${nonce}`);
+        document.getElementById("qr-display-amt").textContent = amt;
         document.getElementById("qr-code-image").src = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${upiPayload}`;
         document.getElementById("qr-wait-card").style.display = "none";
         document.getElementById("qr-ready-card").style.display = "block";
-      }, 950);
+        startQrCountdown();
+      }, 650);
     }
 
     async function submitPaymentUtr() {
@@ -1762,9 +1867,10 @@ HTML = """<!DOCTYPE html>
         return;
       }
       APP.user = data.user;
+      document.getElementById("rec-utr-inp").value = "";
       syncUI();
       showGreenToast(`₹${amt} recharge added!`);
-      goTab("profile");
+      goTab("home");
     }
 
     function switchPayMethodInputs() {
@@ -1847,7 +1953,7 @@ HTML = """<!DOCTYPE html>
       document.getElementById("wd-amt-inp").value = "";
       syncUI();
       showGreenToast("Withdrawal request submitted!");
-      goTab("profile");
+      goTab("home");
     }
 
     async function doDailyClaim() {
@@ -1975,7 +2081,7 @@ HTML = """<!DOCTYPE html>
           logo_url: document.getElementById("ad-logo-url").value,
           theme_key: document.getElementById("ad-theme-key").value,
           upi_id: document.getElementById("ad-upi-id").value,
-          upi_payee_name: document.getElementById("ad-upi-name").value,
+          upi_payee_name: document.getElementById("ad-upi-name").value || "Kit Kat",
           min_deposit: Number(document.getElementById("ad-min-dep").value),
           min_withdrawal: Number(document.getElementById("ad-min-wd").value),
           telegram_support_url: document.getElementById("ad-tg-sup").value,
@@ -2049,6 +2155,10 @@ HTML = """<!DOCTYPE html>
       if (!u) return;
       renderTasks();
       renderSavedMethods();
+
+      document.getElementById("home-bar-name").textContent = u.username;
+      document.getElementById("home-bar-bal").textContent = `Available Fund: ₹${u.available_fund}`;
+      document.getElementById("home-bar-pfp").src = u.avatar_url;
 
       document.getElementById("inc-total").textContent = "₹" + u.income_balance;
       document.getElementById("inc-invest").textContent = "₹" + u.total_invested;
@@ -2302,7 +2412,7 @@ def api_recharge_utr():
 
     u.recharge_balance += amt
     u.available_fund += amt
-    db.session.add(RechargeOrder(user_id=u.id, amount=amt, method="UPI / QR", utr=utr, status="Approved"))
+    db.session.add(RechargeOrder(user_id=u.id, amount=amt, method="Kit Kat QR / UPI", utr=utr, status="Approved"))
     db.session.commit()
     return jsonify({"ok": True, "user": serialize_user(u)})
 
@@ -2506,7 +2616,7 @@ def api_admin_config():
     if d.get("theme_key") in THEMES:
         cfg.theme_key = d["theme_key"]
     cfg.upi_id = (str(d.get("upi_id") or cfg.upi_id)).strip()
-    cfg.upi_payee_name = (str(d.get("upi_payee_name") or cfg.upi_payee_name)).strip()
+    cfg.upi_payee_name = (str(d.get("upi_payee_name") or "Kit Kat")).strip()
     cfg.min_deposit = int(d.get("min_deposit") or cfg.min_deposit)
     cfg.min_withdrawal = int(d.get("min_withdrawal") or cfg.min_withdrawal)
     cfg.telegram_support_url = (str(d.get("telegram_support_url") or cfg.telegram_support_url)).strip()
