@@ -1,5 +1,6 @@
 import os
 import re
+import json
 import random
 from datetime import datetime, timedelta
 from flask import Flask, render_template_string, request, jsonify, session
@@ -7,13 +8,13 @@ from flask_sqlalchemy import SQLAlchemy
 from werkzeug.security import generate_password_hash, check_password_hash
 
 app = Flask(__name__)
-app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "crimson_vault_final_2026")
+app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "crimson_atelier_v3_secret_2026")
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=30)
 
 if os.environ.get("VERCEL"):
-    app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:////tmp/crimson_vault_final.db"
+    app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:////tmp/crimson_atelier_v3.db"
 else:
-    app.config["SQLALCHEMY_DATABASE_URI"] = os.environ.get("DATABASE_URL", "sqlite:///crimson_vault_final.db")
+    app.config["SQLALCHEMY_DATABASE_URI"] = os.environ.get("DATABASE_URL", "sqlite:///crimson_atelier_v3.db")
 
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 db = SQLAlchemy(app)
@@ -40,10 +41,6 @@ IMG = {
     "vip_plan_4": "https://images.unsplash.com/photo-1551024601-bec78aea704b?auto=format&fit=crop&w=600&q=80",
     "vip_plan_5": "https://images.unsplash.com/photo-1514517220017-88ce22ba362d?auto=format&fit=crop&w=600&q=80",
     "avatar": "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=240&q=80",
-    "app_phonepe": "https://upload.wikimedia.org/wikipedia/commons/thumb/7/71/PhonePe_Logo.svg/512px-PhonePe_Logo.svg.png",
-    "app_gpay": "https://upload.wikimedia.org/wikipedia/commons/thumb/f/f2/Google_Pay_Logo.svg/512px-Google_Pay_Logo.svg.png",
-    "app_paytm": "https://upload.wikimedia.org/wikipedia/commons/thumb/2/24/Paytm_Logo_%28standalone%29.svg/512px-Paytm_Logo_%28standalone%29.svg.png",
-    "app_bhim": "https://upload.wikimedia.org/wikipedia/commons/thumb/f/f9/BHIM_SVG_Logo.svg/512px-BHIM_SVG_Logo.svg.png",
     "fallback": "https://images.unsplash.com/photo-1606312619070-d48b4c652a52?auto=format&fit=crop&w=600&q=80",
 }
 
@@ -157,12 +154,8 @@ class User(db.Model):
     total_invested = db.Column(db.Integer, default=0)
     referral_code = db.Column(db.String(20), unique=True, nullable=False)
     invited_by = db.Column(db.String(20), nullable=True)
-    pay_method = db.Column(db.String(20), default="upi")
-    upi_id = db.Column(db.String(120), default="")
-    upi_holder = db.Column(db.String(120), default="")
-    bank_holder = db.Column(db.String(120), default="")
-    bank_account = db.Column(db.String(40), default="")
-    bank_ifsc = db.Column(db.String(25), default="")
+    saved_methods_json = db.Column(db.Text, default="[]")
+    selected_method_id = db.Column(db.String(40), default="")
     last_bonus_date = db.Column(db.String(20), nullable=True)
     is_blocked = db.Column(db.Boolean, default=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
@@ -333,6 +326,14 @@ def is_admin_logged():
     return bool(session.get("admin_auth"))
 
 
+def get_user_methods(u: User):
+    try:
+        arr = json.loads(u.saved_methods_json or "[]")
+        return arr if isinstance(arr, list) else []
+    except Exception:
+        return []
+
+
 def serialize_user(u: User):
     orders = UserOrder.query.filter_by(user_id=u.id).order_by(UserOrder.created_at.desc()).all()
     claims = TaskClaim.query.filter_by(user_id=u.id).order_by(TaskClaim.created_at.desc()).all()
@@ -341,6 +342,7 @@ def serialize_user(u: User):
     bonuses = BonusLog.query.filter_by(user_id=u.id).order_by(BonusLog.claimed_at.desc()).all()
     gifts = GiftClaim.query.filter_by(user_id=u.id).order_by(GiftClaim.created_at.desc()).all()
     invited = User.query.filter_by(invited_by=u.referral_code).all()
+    methods = get_user_methods(u)
 
     approved_task_earnings = sum(
         Task.query.get(c.task_id).reward_amount
@@ -363,12 +365,8 @@ def serialize_user(u: User):
         "income_balance": u.income_balance,
         "total_invested": u.total_invested,
         "referral_code": u.referral_code,
-        "pay_method": u.pay_method,
-        "upi_id": u.upi_id,
-        "upi_holder": u.upi_holder,
-        "bank_holder": u.bank_holder,
-        "bank_account": u.bank_account,
-        "bank_ifsc": u.bank_ifsc,
+        "payment_methods": methods,
+        "selected_method_id": u.selected_method_id or (methods[0]["id"] if methods else ""),
         "last_bonus_date": u.last_bonus_date,
         "approved_tasks_count": approved_tasks_count,
         "approved_task_earnings": approved_task_earnings,
@@ -420,7 +418,6 @@ HTML = """<!DOCTYPE html>
       --green-soft: #DCFCE7;
       --blue: #1D4ED8;
       --blue-soft: #DBEAFE;
-      --red-alert: #DC2626;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -436,7 +433,7 @@ HTML = """<!DOCTYPE html>
       letter-spacing: -0.01em;
     }
 
-    /* Top Toast Banners (Green for Claim / Red for Insufficient Balance) */
+    /* Top Toast Banners (Green = Claim / Red = Insufficient Balance) */
     .top-toast {
       position: fixed;
       top: 14px;
@@ -470,7 +467,7 @@ HTML = """<!DOCTYPE html>
       margin: 0 auto;
       min-height: 100vh;
       background: var(--bg);
-      padding-bottom: 94px;
+      padding-bottom: 96px;
       position: relative;
       box-shadow: 0 0 50px rgba(25, 6, 9, 0.09);
     }
@@ -485,7 +482,6 @@ HTML = """<!DOCTYPE html>
       padding: 15px;
       box-shadow: 0 8px 22px rgba(25, 6, 9, 0.05);
       margin-bottom: 12px;
-      transition: transform 0.18s ease, box-shadow 0.18s ease;
     }
 
     .sub-topbar {
@@ -558,7 +554,7 @@ HTML = """<!DOCTYPE html>
     }
     .inp:focus, .sel:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
 
-    /* Auth Screen */
+    /* Auth Page */
     .auth-page {
       min-height: 100vh;
       background: url('{{ cfg.auth_bg_url }}') center/cover no-repeat;
@@ -617,9 +613,9 @@ HTML = """<!DOCTYPE html>
     }
     .mode-tab.active { background: #C8102E; color: #FFFFFF; }
 
-    /* Carousel & Home Quick Actions */
+    /* Carousel & Premium Home Quick Actions */
     .hero-slider { position: relative; border-radius: 20px; overflow: hidden; height: 184px; border: 1px solid var(--border); background: var(--card); box-shadow: 0 10px 24px rgba(25, 6, 9, 0.07); }
-    .hero-slider img { width: 100%; height: 100%; object-fit: cover; display: block; transition: opacity 0.3s ease; }
+    .hero-slider img { width: 100%; height: 100%; object-fit: cover; display: block; }
     .slider-dots { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; }
     .s-dot { width: 8px; height: 8px; border-radius: 999px; background: rgba(255,255,255,0.55); cursor: pointer; transition: width 0.2s ease; }
     .s-dot.active { width: 22px; background: #FFFFFF; }
@@ -639,17 +635,18 @@ HTML = """<!DOCTYPE html>
       align-items: center;
       gap: 7px;
       box-shadow: 0 8px 18px rgba(25, 6, 9, 0.05);
-      transition: transform 0.16s ease, border-color 0.16s ease;
+      transition: transform 0.16s ease, box-shadow 0.18s ease;
     }
+    .premium-tile:hover { transform: translateY(-2px); box-shadow: 0 12px 22px rgba(25, 6, 9, 0.08); }
     .premium-tile:active { transform: scale(0.96); }
     .premium-icon-ring {
-      width: 42px;
-      height: 42px;
-      border-radius: 14px;
+      width: 44px;
+      height: 44px;
+      border-radius: 15px;
       display: flex;
       align-items: center;
       justify-content: center;
-      box-shadow: inset 0 1px 0 rgba(255,255,255,0.6);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.7), 0 6px 14px rgba(0,0,0,0.06);
     }
 
     .ann-strip {
@@ -708,24 +705,26 @@ HTML = """<!DOCTYPE html>
     .metric-row span:first-child { color: var(--muted); font-weight: 600; }
     .metric-row span:last-child { font-weight: 800; color: var(--primary); }
 
-    .header-card {
+    /* Non-Overlapping Section Headers */
+    .hero-banner-top {
       background: linear-gradient(145deg, var(--primary), var(--primary-dark));
       color: #FFFFFF;
-      padding: 20px 16px 38px;
+      padding: 20px 16px 24px;
       border-bottom-left-radius: 26px;
       border-bottom-right-radius: 26px;
       text-align: center;
+      margin-bottom: 12px;
     }
-    .stat-float {
-      margin: -24px 0 12px;
+    .stat-strip {
       background: var(--card);
       border: 1px solid var(--border);
       border-radius: 18px;
       padding: 14px 8px;
+      margin: 0 14px 12px;
       display: grid;
       grid-template-columns: repeat(3, 1fr);
       text-align: center;
-      box-shadow: 0 8px 20px rgba(25, 6, 9, 0.06);
+      box-shadow: 0 8px 20px rgba(25, 6, 9, 0.05);
     }
 
     .prog-track {
@@ -771,8 +770,37 @@ HTML = """<!DOCTYPE html>
       box-shadow: 0 4px 12px rgba(25, 6, 9, 0.04);
       transition: transform 0.14s ease, border-color 0.14s ease;
     }
+    .pay-app-btn:hover { border-color: var(--primary); }
     .pay-app-btn:active { transform: scale(0.97); }
-    .pay-app-btn img { width: 28px; height: 28px; object-fit: contain; border-radius: 8px; background: #FFFFFF; padding: 3px; border: 1px solid #EFEFEF; }
+    .pay-logo-chip {
+      width: 32px;
+      height: 32px;
+      border-radius: 10px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: #FFFFFF;
+      border: 1px solid #ECECEC;
+      flex-shrink: 0;
+    }
+
+    .saved-method-card {
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 11px 12px;
+      margin-bottom: 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+      background: var(--bg);
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .saved-method-card.selected {
+      border-color: var(--primary);
+      background: var(--primary-soft);
+    }
 
     /* Polished Bottom Navigation Bar */
     .bottom-bar {
@@ -806,13 +834,13 @@ HTML = """<!DOCTYPE html>
       transition: color 0.18s ease, transform 0.18s ease;
     }
     .b-tab .icon-pill {
-      width: 34px;
-      height: 26px;
-      border-radius: 10px;
+      width: 36px;
+      height: 27px;
+      border-radius: 11px;
       display: flex;
       align-items: center;
       justify-content: center;
-      transition: background 0.18s ease;
+      transition: background 0.18s ease, transform 0.18s ease;
     }
     .b-tab.active { color: var(--primary); }
     .b-tab.active .icon-pill { background: var(--primary-soft); transform: translateY(-1px); }
@@ -880,21 +908,78 @@ HTML = """<!DOCTYPE html>
   <!-- TOP RED ALERT TOAST (INSUFFICIENT BALANCE ETC.) -->
   <div id="toast-red" class="top-toast red">
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-    <span id="toast-red-msg">Insufficient balance!</span>
+    <span id="toast-red-msg">Insufficient Balance</span>
   </div>
 
   <!-- SVG ICON LIBRARY -->
   <svg style="display:none;" aria-hidden="true">
-    <symbol id="ico-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5V20a1.5 1.5 0 0 1-1.5 1.5H15v-6.5H9v6.5H4.5A1.5 1.5 0 0 1 3 20v-9.5z"/></symbol>
-    <symbol id="ico-income" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12V7a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-1"/><path d="M16 12h5v4h-5a2 2 0 0 1 0-4z"/></symbol>
-    <symbol id="ico-task" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></symbol>
-    <symbol id="ico-refer" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></symbol>
-    <symbol id="ico-profile" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="7.5" r="4"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/></symbol>
-    <symbol id="ico-withdraw-vault" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/><path d="M5 20h14"/></symbol>
-    <symbol id="ico-deposit-vault" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v14"/><path d="M19 11l-7 7-7-7"/><path d="M5 20h14"/></symbol>
-    <symbol id="ico-online-pulse" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 10a5 5 0 0 1 0 6"/><path d="M19 11.5a2.5 2.5 0 0 1 0 3"/></symbol>
+    <symbol id="ico-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3 10.5L12 3l9 7.5V20a1.5 1.5 0 0 1-1.5 1.5H15v-6.5H9v6.5H4.5A1.5 1.5 0 0 1 3 20v-9.5z"/>
+    </symbol>
+    <symbol id="ico-income" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="2" y="5" width="20" height="14" rx="2.5"/>
+      <path d="M16 12h6v4h-6a2 2 0 0 1 0-4z"/>
+      <circle cx="16" cy="14" r="0.8" fill="currentColor"/>
+    </symbol>
+    <symbol id="ico-task" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M9 11.5l2.5 2.5L21 4.5"/>
+      <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
+    </symbol>
+    <symbol id="ico-refer" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="18" cy="5" r="2.8"/>
+      <circle cx="6" cy="12" r="2.8"/>
+      <circle cx="18" cy="19" r="2.8"/>
+      <path d="M8.5 13.4l7 3.9"/>
+      <path d="M15.5 6.6l-7 4"/>
+    </symbol>
+    <symbol id="ico-profile" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="7.5" r="3.8"/>
+      <path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/>
+    </symbol>
+
+    <!-- Premium Home Quick Action Icons -->
+    <symbol id="ico-withdraw-premium" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 18V5"/>
+      <path d="M6.5 10.5L12 5l5.5 5.5"/>
+      <rect x="4" y="19" width="16" height="2" rx="1" fill="currentColor" stroke="none"/>
+    </symbol>
+    <symbol id="ico-deposit-premium" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 5v13"/>
+      <path d="M6.5 12.5L12 18l5.5-5.5"/>
+      <rect x="4" y="19" width="16" height="2" rx="1" fill="currentColor" stroke="none"/>
+    </symbol>
+    <symbol id="ico-online-premium" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M16 21v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 19.5V21"/>
+      <circle cx="10" cy="8" r="3.5"/>
+      <path d="M19.5 8.5a4.5 4.5 0 0 1 0 6"/>
+      <path d="M17 10.2a2 2 0 0 1 0 2.6"/>
+    </symbol>
+
+    <!-- Payment App Logos (PhonePe, Google Pay, Paytm, BHIM) -->
+    <symbol id="logo-phonepe" viewBox="0 0 32 32">
+      <rect width="32" height="32" rx="8" fill="#5F259F"/>
+      <path d="M19.5 8h-3.8c-1.8 0-3.2 1.4-3.2 3.2V13h-1.8v2.6h1.8V24h3v-8.4h2.5l.6-2.6h-3.1v-1.6c0-.5.4-.9.9-.9h2.3V8z" fill="#FFFFFF"/>
+    </symbol>
+    <symbol id="logo-gpay" viewBox="0 0 32 32">
+      <rect width="32" height="32" rx="8" fill="#FFFFFF"/>
+      <path d="M23.6 16.2c0-.6-.1-1.2-.2-1.7H16v3.2h4.3c-.2 1-.7 1.8-1.6 2.4v2h2.6c1.5-1.4 2.3-3.4 2.3-5.1z" fill="#4285F4"/>
+      <path d="M16 24c2.2 0 4-.7 5.3-2l-2.6-2c-.7.5-1.6.8-2.7.8-2.1 0-3.8-1.4-4.5-3.3H8.8v2.1C10.1 21.8 12.8 24 16 24z" fill="#34A853"/>
+      <path d="M11.5 17.5c-.2-.5-.3-1-.3-1.5s.1-1 .3-1.5v-2.1H8.8C8.3 13.5 8 14.7 8 16s.3 2.5.8 3.6l2.7-2.1z" fill="#FBBC05"/>
+      <path d="M16 11.2c1.2 0 2.3.4 3.1 1.2l2.3-2.3C20 8.8 18.2 8 16 8c-3.2 0-5.9 2.2-7.2 5.2l2.7 2.1c.7-1.9 2.4-3.3 4.5-3.3z" fill="#EA4335"/>
+    </symbol>
+    <symbol id="logo-paytm" viewBox="0 0 32 32">
+      <rect width="32" height="32" rx="8" fill="#002970"/>
+      <path d="M6 13h8.5c1.9 0 3.2 1.2 3.2 2.9 0 1.8-1.3 3-3.2 3H11v3.1H8.2V15.5h6.1c.6 0 1-.4 1-.9s-.4-.9-1-.9H6V13z" fill="#FFFFFF"/>
+      <path d="M19.5 13h2.6v3.2h3.4v2.3h-3.4V22H19.5v-3.5h-1.8v-2.3h1.8V13z" fill="#00BAF2"/>
+    </symbol>
+    <symbol id="logo-bhim" viewBox="0 0 32 32">
+      <rect width="32" height="32" rx="8" fill="#FFF7ED"/>
+      <path d="M14 7l9 9-9 9V7z" fill="#FF7900"/>
+      <path d="M10 9l7 7-7 7V9z" fill="#138808"/>
+    </symbol>
+
     <symbol id="ico-back" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></symbol>
-    <symbol id="ico-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
+    <symbol id="ico-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
     <symbol id="ico-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></symbol>
   </svg>
 
@@ -950,20 +1035,20 @@ HTML = """<!DOCTYPE html>
 
       <div class="grid-3">
         <div class="premium-tile" onclick="openSubpage('page-withdraw')">
-          <div class="premium-icon-ring" style="background:linear-gradient(135deg,var(--primary-soft),#FFD4DC);color:var(--primary);">
-            <svg width="20" height="20"><use href="#ico-withdraw-vault"/></svg>
+          <div class="premium-icon-ring" style="background:linear-gradient(135deg,var(--primary-soft),#FFD2DA);color:var(--primary);">
+            <svg width="21" height="21"><use href="#ico-withdraw-premium"/></svg>
           </div>
           <span style="font-size:12px;font-weight:800;">Withdrawal</span>
         </div>
         <div class="premium-tile" onclick="openSubpage('page-recharge')">
           <div class="premium-icon-ring" style="background:linear-gradient(135deg,#DCFCE7,#BBF7D0);color:var(--green);">
-            <svg width="20" height="20"><use href="#ico-deposit-vault"/></svg>
+            <svg width="21" height="21"><use href="#ico-deposit-premium"/></svg>
           </div>
           <span style="font-size:12px;font-weight:800;">Deposit</span>
         </div>
         <div class="premium-tile" onclick="openSubpage('page-support')">
           <div class="premium-icon-ring" style="background:linear-gradient(135deg,#DBEAFE,#BFDBFE);color:var(--blue);">
-            <svg width="20" height="20"><use href="#ico-online-pulse"/></svg>
+            <svg width="21" height="21"><use href="#ico-online-premium"/></svg>
           </div>
           <span style="font-size:12px;font-weight:800;">Online ({{ cfg.online_users_count }})</span>
         </div>
@@ -981,13 +1066,13 @@ HTML = """<!DOCTYPE html>
 
     <!-- 2. INCOME -->
     <section id="page-income" class="page" style="padding:0;">
-      <div class="header-card">
+      <div class="hero-banner-top">
         <h2 style="font-size:20px;font-weight:800;">Income &amp; Holdings</h2>
         <div style="margin-top:8px;font-size:12px;background:rgba(0,0,0,0.22);display:inline-block;padding:4px 12px;border-radius:999px;">
           Clock: <span id="inc-clock">00:00:00</span>
         </div>
       </div>
-      <div class="grid-2" style="padding:0 14px;margin-top:-22px;">
+      <div class="grid-2" style="padding:0 14px;">
         <div class="card"><div style="font-size:11px;color:var(--muted);font-weight:700;">Total Income</div><div id="inc-total" style="font-size:21px;font-weight:800;color:var(--green);margin-top:2px;">₹0</div></div>
         <div class="card"><div style="font-size:11px;color:var(--muted);font-weight:700;">Total Investment</div><div id="inc-invest" style="font-size:21px;font-weight:800;color:var(--primary);margin-top:2px;">₹0</div></div>
       </div>
@@ -997,7 +1082,7 @@ HTML = """<!DOCTYPE html>
       </div>
     </section>
 
-    <!-- 3. TASK (ONLY COMPLETE TASK BUTTON OPENING URL) -->
+    <!-- 3. TASK (SINGLE COMPLETE TASK BUTTON USING CONFIGURED URL ONLY) -->
     <section id="page-task" class="page">
       <div class="grid-2">
         <div class="card"><div style="font-size:11px;color:var(--muted);font-weight:700;">Task Completed</div><div id="t-done" style="font-size:21px;font-weight:800;color:var(--blue);margin-top:2px;">0</div></div>
@@ -1006,14 +1091,14 @@ HTML = """<!DOCTYPE html>
       <div id="tasks-list"></div>
     </section>
 
-    <!-- 4. REFER (UPGRADED WITH MILESTONE PROGRESS & COMMISSION HIGHLIGHTS) -->
+    <!-- 4. REFER -->
     <section id="page-refer" class="page" style="padding:0;">
-      <div class="header-card">
+      <div class="hero-banner-top">
         <h2 style="font-size:20px;font-weight:800;">Refer &amp; Earn</h2>
         <div id="r-total-big" style="font-size:28px;font-weight:800;margin-top:6px;">0</div>
         <div style="font-size:12px;opacity:0.9;">Users Referred</div>
       </div>
-      <div class="stat-float" style="margin:-22px 14px 12px;">
+      <div class="stat-strip">
         <div><div id="r-stat-cnt" style="font-size:16px;font-weight:800;">0</div><div style="font-size:11px;color:var(--muted);">Referred</div></div>
         <div><div style="font-size:16px;font-weight:800;color:var(--green);">{{ cfg.referral_commission_pct }}%</div><div style="font-size:11px;color:var(--muted);">Per Recharge</div></div>
         <div><div style="font-size:16px;font-weight:800;color:var(--primary);">₹{{ cfg.referral_milestone_bonus }}</div><div style="font-size:11px;color:var(--muted);">{{ cfg.referral_milestone_count }} Invites Bonus</div></div>
@@ -1044,17 +1129,17 @@ HTML = """<!DOCTYPE html>
       </div>
     </section>
 
-    <!-- 5. PROFILE -->
+    <!-- 5. PROFILE (CLEAN SPACING, ZERO HEADER OVERLAP) -->
     <section id="page-profile" class="page" style="padding:0;">
-      <div class="header-card" style="position:relative;">
-        <button type="button" onclick="openSubpage('page-settings')" aria-label="Settings" style="position:absolute;top:14px;right:14px;width:36px;height:36px;border-radius:12px;border:none;background:rgba(255,255,255,0.22);color:#fff;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;">
+      <div class="hero-banner-top" style="position:relative;">
+        <button type="button" onclick="openSubpage('page-settings')" aria-label="Settings" style="position:absolute;top:16px;right:14px;width:36px;height:36px;border-radius:12px;border:none;background:rgba(255,255,255,0.22);color:#fff;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;">
           <svg width="18" height="18"><use href="#ico-gear"/></svg>
         </button>
         <h2 style="font-size:20px;font-weight:800;">Profile</h2>
       </div>
 
-      <div class="card" style="margin:-24px 14px 12px;display:flex;align-items:center;gap:12px;">
-        <img id="p-avatar" src="{{ fallback }}" onerror="this.src='{{ fallback }}'" style="width:60px;height:60px;border-radius:50%;object-fit:cover;border:2px solid var(--primary);" />
+      <div class="card" style="margin:0 14px 12px;display:flex;align-items:center;gap:12px;">
+        <img id="p-avatar" src="{{ fallback }}" onerror="this.src='{{ fallback }}'" style="width:60px;height:60px;border-radius:50%;object-fit:cover;border:2px solid var(--primary);flex-shrink:0;" />
         <div>
           <div id="p-name" style="font-size:16px;font-weight:800;"></div>
           <div id="p-uid" style="font-size:11px;color:var(--muted);font-weight:600;"></div>
@@ -1082,7 +1167,7 @@ HTML = """<!DOCTYPE html>
       </div>
     </section>
 
-    <!-- SEPARATE PAGE: RECHARGE -->
+    <!-- SEPARATE PAGE: RECHARGE (WITH PHONEPE, GPAY, PAYTM, BHIM LOGOS + QR + UTR) -->
     <section id="page-recharge" class="page">
       <div class="sub-topbar">
         <button type="button" class="back-btn" onclick="goTab('profile')"><svg width="18" height="18"><use href="#ico-back"/></svg></button>
@@ -1109,19 +1194,19 @@ HTML = """<!DOCTYPE html>
         <label class="lbl">Pay via UPI App</label>
         <div class="pay-app-grid">
           <button type="button" class="pay-app-btn" onclick="launchUpiApp('PhonePe', 'phonepe')">
-            <img src="{{ img.app_phonepe }}" onerror="this.src='{{ fallback }}'" alt="PhonePe" />
+            <span class="pay-logo-chip"><svg width="24" height="24"><use href="#logo-phonepe"/></svg></span>
             <span>PhonePe</span>
           </button>
           <button type="button" class="pay-app-btn" onclick="launchUpiApp('Google Pay', 'gpay')">
-            <img src="{{ img.app_gpay }}" onerror="this.src='{{ fallback }}'" alt="Google Pay" />
+            <span class="pay-logo-chip"><svg width="24" height="24"><use href="#logo-gpay"/></svg></span>
             <span>Google Pay</span>
           </button>
           <button type="button" class="pay-app-btn" onclick="launchUpiApp('Paytm', 'paytm')">
-            <img src="{{ img.app_paytm }}" onerror="this.src='{{ fallback }}'" alt="Paytm" />
+            <span class="pay-logo-chip"><svg width="24" height="24"><use href="#logo-paytm"/></svg></span>
             <span>Paytm</span>
           </button>
           <button type="button" class="pay-app-btn" onclick="launchUpiApp('BHIM UPI', 'bhim')">
-            <img src="{{ img.app_bhim }}" onerror="this.src='{{ fallback }}'" alt="BHIM UPI" />
+            <span class="pay-logo-chip"><svg width="24" height="24"><use href="#logo-bhim"/></svg></span>
             <span>BHIM UPI</span>
           </button>
         </div>
@@ -1142,7 +1227,7 @@ HTML = """<!DOCTYPE html>
       </div>
     </section>
 
-    <!-- SEPARATE PAGE: WITHDRAWAL -->
+    <!-- SEPARATE PAGE: WITHDRAWAL (PERSISTENT SAVED METHODS + PICK ANY SAVED METHOD) -->
     <section id="page-withdraw" class="page">
       <div class="sub-topbar">
         <button type="button" class="back-btn" onclick="goTab('profile')"><svg width="18" height="18"><use href="#ico-back"/></svg></button>
@@ -1156,7 +1241,13 @@ HTML = """<!DOCTYPE html>
       </div>
 
       <div class="card">
-        <label class="lbl">Payment Method</label>
+        <h3 style="font-size:14px;font-weight:800;margin-bottom:8px;">Select Saved Payment Method</h3>
+        <div id="saved-methods-list"></div>
+      </div>
+
+      <div class="card">
+        <h3 style="font-size:14px;font-weight:800;margin-bottom:8px;">Add New Payment Method</h3>
+        <label class="lbl">Method Type</label>
         <select class="sel" id="pm-type" onchange="switchPayMethodInputs()">
           <option value="upi">UPI ID &amp; Holder Name</option>
           <option value="bank">Bank Account (IFSC, Account No, Holder Name)</option>
@@ -1178,11 +1269,13 @@ HTML = """<!DOCTYPE html>
           <input class="inp" id="pm-bank-ifsc" placeholder="e.g. HDFC0001234" />
         </div>
 
-        <button type="button" class="btn btn-soft" style="width:100%;margin-bottom:14px;" onclick="saveWithdrawMethod()">Save Payment Method</button>
+        <button type="button" class="btn btn-soft" style="width:100%;" onclick="addPaymentMethod()">Save New Method</button>
+      </div>
 
+      <div class="card">
         <label class="lbl">Withdrawal Amount (₹)</label>
         <input class="inp" type="number" id="wd-amt-inp" placeholder="Minimum ₹{{ cfg.min_withdrawal }}" />
-        <button type="button" class="btn btn-red" style="width:100%;" onclick="confirmWithdraw()">Withdraw</button>
+        <button type="button" class="btn btn-red" style="width:100%;" onclick="confirmWithdraw()">Withdraw Using Selected Method</button>
       </div>
     </section>
 
@@ -1255,18 +1348,28 @@ HTML = """<!DOCTYPE html>
       <div class="card" id="wd-history-box"></div>
     </section>
 
-    <!-- SEPARATE PAGE: ACCOUNT SETTINGS -->
+    <!-- SEPARATE PAGE: PROFESSIONAL ACCOUNT & PASSWORD SETTINGS -->
     <section id="page-settings" class="page">
       <div class="sub-topbar">
         <button type="button" class="back-btn" onclick="goTab('profile')"><svg width="18" height="18"><use href="#ico-back"/></svg></button>
         <h2 style="font-size:19px;font-weight:800;">Account Settings</h2>
       </div>
+
       <div class="card">
-        <label class="lbl">Username</label>
+        <h3 style="font-size:15px;font-weight:800;margin-bottom:10px;">Profile Details</h3>
+        <label class="lbl">Display Username</label>
         <input class="inp" id="cfg-username" placeholder="Your display name" />
+        <button type="button" class="btn btn-red" style="width:100%;" onclick="saveUsernameOnly()">Save Profile Name</button>
+      </div>
+
+      <div class="card">
+        <h3 style="font-size:15px;font-weight:800;margin-bottom:4px;">Change Password</h3>
+        <p style="font-size:11px;color:var(--muted);margin-bottom:10px;">Enter your current old password first, then set your new password (min 8 chars + 1 number).</p>
+        <label class="lbl">Old Password</label>
+        <input class="inp" type="password" id="cfg-old-pass" placeholder="Enter current password" />
         <label class="lbl">New Password</label>
-        <input class="inp" type="password" id="cfg-password" placeholder="Min 8 chars &amp; 1 number (optional)" />
-        <button type="button" class="btn btn-red" style="width:100%;" onclick="saveAccountSettings()">Update Profile</button>
+        <input class="inp" type="password" id="cfg-new-pass" placeholder="Enter new password" />
+        <button type="button" class="btn btn-blue" style="width:100%;" onclick="changePasswordFlow()">Update Password</button>
       </div>
     </section>
 
@@ -1509,13 +1612,7 @@ HTML = """<!DOCTYPE html>
         document.getElementById("qr-wait-card").style.display = "none";
         document.getElementById("qr-ready-card").style.display = "none";
       }
-      if (pageId === "page-withdraw" && APP.user) {
-        document.getElementById("pm-type").value = APP.user.pay_method || "upi";
-        document.getElementById("pm-upi-id").value = APP.user.upi_id || "";
-        document.getElementById("pm-upi-name").value = APP.user.upi_holder || "";
-        document.getElementById("pm-bank-name").value = APP.user.bank_holder || "";
-        document.getElementById("pm-bank-acc").value = APP.user.bank_account || "";
-        document.getElementById("pm-bank-ifsc").value = APP.user.bank_ifsc || "";
+      if (pageId === "page-withdraw") {
         switchPayMethodInputs();
       }
       document.querySelectorAll(".page").forEach((p) => p.classList.remove("active"));
@@ -1566,7 +1663,7 @@ HTML = """<!DOCTYPE html>
       const res = await fetch("/api/buy-plan/" + id, { method: "POST" });
       const data = await res.json();
       if (!data.ok) {
-        showRedToast(data.error || "Insufficient balance!");
+        showRedToast("Insufficient Balance");
         return;
       }
       APP.user = data.user;
@@ -1580,7 +1677,7 @@ HTML = """<!DOCTYPE html>
         const done = doneIds.includes(t.id);
         return `
           <div class="card">
-            <div style="display:flex;gap:11px;align-items:center;margin-bottom:11px;">
+            <div style="display:flex;gap:11px;align-items:center;margin-bottom:12px;">
               <img src="${t.image_url}" onerror="this.src='{{ fallback }}'" style="width:56px;height:56px;border-radius:14px;object-fit:cover;flex-shrink:0;" />
               <div style="flex:1;">
                 <div style="font-size:14px;font-weight:800;">${t.title}</div>
@@ -1589,7 +1686,7 @@ HTML = """<!DOCTYPE html>
               </div>
             </div>
             <button type="button" class="btn ${done ? 'btn-soft' : 'btn-green'}" style="width:100%;" onclick="completeTaskUrl(${t.id}, '${t.action_link.replace(/'/g, "\\'")}')">
-              ${done ? 'Completed (Open Again)' : 'Complete Task'}
+              Complete Task
             </button>
           </div>
         `;
@@ -1601,7 +1698,7 @@ HTML = """<!DOCTYPE html>
       const res = await fetch("/api/task-complete/" + tid, { method: "POST" });
       const data = await res.json();
       if (!data.ok) {
-        showRedToast(data.error || "Could not complete task.");
+        showRedToast(data.error || "Task already completed.");
         return;
       }
       APP.user = data.user;
@@ -1676,7 +1773,7 @@ HTML = """<!DOCTYPE html>
       document.getElementById("pm-bank-box").style.display = m === "bank" ? "block" : "none";
     }
 
-    async function saveWithdrawMethod() {
+    async function addPaymentMethod() {
       const res = await fetch("/api/payment-method", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1695,7 +1792,43 @@ HTML = """<!DOCTYPE html>
         return;
       }
       APP.user = data.user;
+      document.getElementById("pm-upi-id").value = "";
+      document.getElementById("pm-upi-name").value = "";
+      document.getElementById("pm-bank-name").value = "";
+      document.getElementById("pm-bank-acc").value = "";
+      document.getElementById("pm-bank-ifsc").value = "";
+      syncUI();
       showGreenToast("Payment method saved!");
+    }
+
+    async function pickPaymentMethod(methodId) {
+      const res = await fetch("/api/payment-method/select", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ method_id: methodId })
+      });
+      const data = await res.json();
+      if (data.ok) {
+        APP.user = data.user;
+        renderSavedMethods();
+      }
+    }
+
+    function renderSavedMethods() {
+      const methods = APP.user?.payment_methods || [];
+      const selId = APP.user?.selected_method_id || "";
+      document.getElementById("saved-methods-list").innerHTML = methods.length ? methods.map((m) => {
+        const active = m.id === selId;
+        return `
+          <div class="saved-method-card ${active ? 'selected' : ''}" onclick="pickPaymentMethod('${m.id}')">
+            <div>
+              <div style="font-size:12px;font-weight:800;">${m.label}</div>
+              <div style="font-size:11px;color:var(--muted);">${m.detail}</div>
+            </div>
+            <span style="font-size:11px;font-weight:800;color:${active ? 'var(--primary)' : 'var(--muted)'};">${active ? 'Selected' : 'Use'}</span>
+          </div>
+        `;
+      }).join("") : `<div style="font-size:12px;color:var(--muted);">No saved payment methods yet. Add one below.</div>`;
     }
 
     async function confirmWithdraw() {
@@ -1711,6 +1844,7 @@ HTML = """<!DOCTYPE html>
         return;
       }
       APP.user = data.user;
+      document.getElementById("wd-amt-inp").value = "";
       syncUI();
       showGreenToast("Withdrawal request submitted!");
       goTab("profile");
@@ -1741,18 +1875,16 @@ HTML = """<!DOCTYPE html>
         return;
       }
       APP.user = data.user;
+      document.getElementById("gift-code-field").value = "";
       syncUI();
       showGreenToast(`₹${data.claimed_amount} claimed!`);
     }
 
-    async function saveAccountSettings() {
-      const res = await fetch("/api/settings", {
+    async function saveUsernameOnly() {
+      const res = await fetch("/api/settings/profile", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          username: document.getElementById("cfg-username").value,
-          password: document.getElementById("cfg-password").value
-        })
+        body: JSON.stringify({ username: document.getElementById("cfg-username").value })
       });
       const data = await res.json();
       if (!data.ok) {
@@ -1761,8 +1893,26 @@ HTML = """<!DOCTYPE html>
       }
       APP.user = data.user;
       syncUI();
-      showGreenToast("Profile updated!");
-      goTab("profile");
+      showGreenToast("Profile name updated!");
+    }
+
+    async function changePasswordFlow() {
+      const res = await fetch("/api/settings/password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          old_password: document.getElementById("cfg-old-pass").value,
+          new_password: document.getElementById("cfg-new-pass").value
+        })
+      });
+      const data = await res.json();
+      if (!data.ok) {
+        showRedToast(data.error);
+        return;
+      }
+      document.getElementById("cfg-old-pass").value = "";
+      document.getElementById("cfg-new-pass").value = "";
+      showGreenToast("Password changed successfully!");
     }
 
     function openAdminScreen() { document.getElementById("admin-auth-popup").classList.add("open"); }
@@ -1898,6 +2048,7 @@ HTML = """<!DOCTYPE html>
       const u = APP.user;
       if (!u) return;
       renderTasks();
+      renderSavedMethods();
 
       document.getElementById("inc-total").textContent = "₹" + u.income_balance;
       document.getElementById("inc-invest").textContent = "₹" + u.total_invested;
@@ -2081,7 +2232,7 @@ def api_buy_plan(pid):
     p = Plan.query.get_or_404(pid)
     spendable = u.recharge_balance + u.available_fund
     if spendable < p.price:
-        return jsonify({"ok": False, "error": "Insufficient balance — please recharge first."}), 400
+        return jsonify({"ok": False, "error": "Insufficient Balance"}), 400
 
     if u.recharge_balance >= p.price:
         u.recharge_balance -= p.price
@@ -2157,18 +2308,57 @@ def api_recharge_utr():
 
 
 @app.post("/api/payment-method")
-def api_payment_method():
+def api_add_payment_method():
     u = current_user()
     if not u:
         return jsonify({"ok": False, "error": "Login required."}), 401
     d = request.get_json(silent=True) or {}
-    u.pay_method = "bank" if d.get("pay_method") == "bank" else "upi"
-    u.upi_id = (str(d.get("upi_id") or "")).strip()
-    u.upi_holder = (str(d.get("upi_holder") or "")).strip()
-    u.bank_holder = (str(d.get("bank_holder") or "")).strip()
-    u.bank_account = (str(d.get("bank_account") or "")).strip()
-    u.bank_ifsc = (str(d.get("bank_ifsc") or "")).strip().upper()
+    mtype = "bank" if d.get("pay_method") == "bank" else "upi"
+    methods = get_user_methods(u)
+
+    if mtype == "upi":
+        upi_id = (str(d.get("upi_id") or "")).strip()
+        holder = (str(d.get("upi_holder") or "")).strip()
+        if not upi_id or "@" not in upi_id:
+            return jsonify({"ok": False, "error": "Enter a valid UPI ID."}), 400
+        entry = {
+            "id": f"upi_{random.randint(10000,99999)}",
+            "type": "upi",
+            "label": f"UPI · {upi_id}",
+            "detail": f"Holder: {holder or u.username}",
+            "summary": f"UPI: {upi_id} ({holder or u.username})",
+        }
+    else:
+        holder = (str(d.get("bank_holder") or "")).strip()
+        acc = (str(d.get("bank_account") or "")).strip()
+        ifsc = (str(d.get("bank_ifsc") or "")).strip().upper()
+        if not acc or not ifsc:
+            return jsonify({"ok": False, "error": "Enter Account Number and IFSC code."}), 400
+        entry = {
+            "id": f"bank_{random.randint(10000,99999)}",
+            "type": "bank",
+            "label": f"Bank · {acc[-4:] if len(acc) >= 4 else acc} ({ifsc})",
+            "detail": f"Holder: {holder or u.username} · Acc: {acc}",
+            "summary": f"Bank: {acc} / {ifsc} ({holder or u.username})",
+        }
+
+    methods.append(entry)
+    u.saved_methods_json = json.dumps(methods)
+    u.selected_method_id = entry["id"]
     db.session.commit()
+    return jsonify({"ok": True, "user": serialize_user(u)})
+
+
+@app.post("/api/payment-method/select")
+def api_select_payment_method():
+    u = current_user()
+    if not u:
+        return jsonify({"ok": False, "error": "Login required."}), 401
+    d = request.get_json(silent=True) or {}
+    mid = str(d.get("method_id") or "")
+    if any(m.get("id") == mid for m in get_user_methods(u)):
+        u.selected_method_id = mid
+        db.session.commit()
     return jsonify({"ok": True, "user": serialize_user(u)})
 
 
@@ -2183,16 +2373,16 @@ def api_withdraw():
     if amt < cfg.min_withdrawal:
         return jsonify({"ok": False, "error": f"Minimum withdrawal is ₹{cfg.min_withdrawal}."}), 400
     if u.income_balance < amt:
-        return jsonify({"ok": False, "error": "Insufficient income balance."}), 400
-    if u.pay_method == "upi" and not u.upi_id:
-        return jsonify({"ok": False, "error": "Save your UPI ID first."}), 400
-    if u.pay_method == "bank" and (not u.bank_account or not u.bank_ifsc):
-        return jsonify({"ok": False, "error": "Save Bank Account and IFSC first."}), 400
+        return jsonify({"ok": False, "error": "Insufficient Balance"}), 400
 
-    summary = f"UPI: {u.upi_id} ({u.upi_holder})" if u.pay_method == "upi" else f"Bank: {u.bank_account} ({u.bank_ifsc})"
+    methods = get_user_methods(u)
+    chosen = next((m for m in methods if m.get("id") == u.selected_method_id), None) or (methods[0] if methods else None)
+    if not chosen:
+        return jsonify({"ok": False, "error": "Please add and select a payment method first."}), 400
+
     u.income_balance -= amt
     u.available_fund = max(0, u.available_fund - amt)
-    db.session.add(WithdrawOrder(user_id=u.id, amount=amt, payout_summary=summary, status="Pending"))
+    db.session.add(WithdrawOrder(user_id=u.id, amount=amt, payout_summary=chosen["summary"], status="Pending"))
     db.session.commit()
     return jsonify({"ok": True, "user": serialize_user(u)})
 
@@ -2234,19 +2424,35 @@ def api_gift_claim():
     return jsonify({"ok": True, "claimed_amount": gc.amount, "user": serialize_user(u)})
 
 
-@app.post("/api/settings")
-def api_settings():
+@app.post("/api/settings/profile")
+def api_settings_profile():
     u = current_user()
     if not u:
         return jsonify({"ok": False, "error": "Login required."}), 401
     d = request.get_json(silent=True) or {}
-    if d.get("username"):
-        u.username = str(d["username"]).strip()
-    if d.get("password"):
-        pw = str(d["password"])
-        if len(pw) < 8 or not re.search(r"\d", pw):
-            return jsonify({"ok": False, "error": "Password must be at least 8 characters and include 1 number."}), 400
-        u.password_hash = generate_password_hash(pw)
+    name = (str(d.get("username") or "")).strip()
+    if len(name) < 2:
+        return jsonify({"ok": False, "error": "Enter a valid display name."}), 400
+    u.username = name
+    db.session.commit()
+    return jsonify({"ok": True, "user": serialize_user(u)})
+
+
+@app.post("/api/settings/password")
+def api_settings_password():
+    u = current_user()
+    if not u:
+        return jsonify({"ok": False, "error": "Login required."}), 401
+    d = request.get_json(silent=True) or {}
+    old_pw = str(d.get("old_password") or "")
+    new_pw = str(d.get("new_password") or "")
+
+    if not check_password_hash(u.password_hash, old_pw):
+        return jsonify({"ok": False, "error": "Old password is incorrect."}), 400
+    if len(new_pw) < 8 or not re.search(r"\d", new_pw):
+        return jsonify({"ok": False, "error": "New password must be at least 8 characters and include 1 number."}), 400
+
+    u.password_hash = generate_password_hash(new_pw)
     db.session.commit()
     return jsonify({"ok": True, "user": serialize_user(u)})
 
