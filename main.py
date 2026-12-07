@@ -2,19 +2,18 @@ import os
 import re
 import random
 from datetime import datetime, timedelta
-from urllib.parse import quote
 from flask import Flask, render_template_string, request, jsonify, session
 from flask_sqlalchemy import SQLAlchemy
 from werkzeug.security import generate_password_hash, check_password_hash
 
 app = Flask(__name__)
-app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "crimson_vault_live_secret_2026")
+app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "crimson_vault_classic_2026")
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=30)
 
 if os.environ.get("VERCEL"):
-    app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:////tmp/crimson_vault.db"
+    app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:////tmp/crimson_vault_v2.db"
 else:
-    app.config["SQLALCHEMY_DATABASE_URI"] = os.environ.get("DATABASE_URL", "sqlite:///crimson_vault.db")
+    app.config["SQLALCHEMY_DATABASE_URI"] = os.environ.get("DATABASE_URL", "sqlite:///crimson_vault_v2.db")
 
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 db = SQLAlchemy(app)
@@ -23,36 +22,110 @@ db = SQLAlchemy(app)
 # EDITABLE IMAGE URL PLACEHOLDERS (REPLACE WITH YOUR HOSTED IMAGE URLS)
 # =====================================================================
 IMG = {
-    "logo": "https://placehold.co/220x220/E50920/FFFFFF?text=CV",
-    "auth_bg": "https://placehold.co/900x1500/FFF0F2/E50920?text=CrimsonVault+BG",
-    "banner_1": "https://placehold.co/960x440/E50920/FFFFFF?text=Banner+1+(Edit+URL)",
-    "banner_2": "https://placehold.co/960x440/B80619/FFFFFF?text=Banner+2+(Edit+URL)",
-    "banner_3": "https://placehold.co/960x440/DC2626/FFF0F2?text=Banner+3+(Edit+URL)",
-    "banner_4": "https://placehold.co/960x440/991B1B/FFFFFF?text=Banner+4+(Edit+URL)",
-    "bonus_banner": "https://placehold.co/960x360/E50920/FFFFFF?text=Daily+Bonus+Gift",
-    "normal_plan": "https://placehold.co/420x300/FEE2E2/E50920?text=Normal+Plan",
-    "vip_plan": "https://placehold.co/420x300/1E060A/FDE047?text=VIP+Plan",
-    "task_icon": "https://placehold.co/200x200/FFF0F2/E50920?text=Task",
-    "avatar": "https://placehold.co/200x200/FFF0F2/E50920?text=Member",
-    "upi_gpay": "https://placehold.co/120x60/FFFFFF/2563EB?text=GPay",
-    "upi_phonepe": "https://placehold.co/120x60/FFFFFF/7C3AED?text=PhonePe",
-    "upi_paytm": "https://placehold.co/120x60/FFFFFF/0284C7?text=Paytm",
-    "fallback": "https://placehold.co/400x300/FFF0F2/E50920?text=Preview",
+    "logo": "https://images.unsplash.com/photo-1606312619070-d48b4c652a52?auto=format&fit=crop&w=300&q=80",
+    "auth_bg": "https://images.unsplash.com/photo-1549007994-cb92caebd54b?auto=format&fit=crop&w=1200&q=80",
+    "banner_1": "https://images.unsplash.com/photo-1606312619070-d48b4c652a52?auto=format&fit=crop&w=1000&q=80",
+    "banner_2": "https://images.unsplash.com/photo-1511381939415-e44015466834?auto=format&fit=crop&w=1000&q=80",
+    "banner_3": "https://images.unsplash.com/photo-1578985545062-69928b1d9587?auto=format&fit=crop&w=1000&q=80",
+    "banner_4": "https://images.unsplash.com/photo-1481391319762-47dff72954d9?auto=format&fit=crop&w=1000&q=80",
+    "bonus_banner": "https://images.unsplash.com/photo-1513885535751-8b9238bd345a?auto=format&fit=crop&w=1000&q=80",
+    "normal_plan_1": "https://images.unsplash.com/photo-1587241321921-91a834d6d191?auto=format&fit=crop&w=600&q=80",
+    "normal_plan_2": "https://images.unsplash.com/photo-1558961363-fa8fdf82db35?auto=format&fit=crop&w=600&q=80",
+    "normal_plan_3": "https://images.unsplash.com/photo-1563729784474-d77dbb933a9e?auto=format&fit=crop&w=600&q=80",
+    "normal_plan_4": "https://images.unsplash.com/photo-1511381939415-e44015466834?auto=format&fit=crop&w=600&q=80",
+    "normal_plan_5": "https://images.unsplash.com/photo-1606312619070-d48b4c652a52?auto=format&fit=crop&w=600&q=80",
+    "vip_plan_1": "https://images.unsplash.com/photo-1549007994-cb92caebd54b?auto=format&fit=crop&w=600&q=80",
+    "vip_plan_2": "https://images.unsplash.com/photo-1578985545062-69928b1d9587?auto=format&fit=crop&w=600&q=80",
+    "vip_plan_3": "https://images.unsplash.com/photo-1481391319762-47dff72954d9?auto=format&fit=crop&w=600&q=80",
+    "vip_plan_4": "https://images.unsplash.com/photo-1551024601-bec78aea704b?auto=format&fit=crop&w=600&q=80",
+    "vip_plan_5": "https://images.unsplash.com/photo-1514517220017-88ce22ba362d?auto=format&fit=crop&w=600&q=80",
+    "avatar": "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=240&q=80",
+    "app_gpay": "https://upload.wikimedia.org/wikipedia/commons/thumb/f/f2/Google_Pay_Logo.svg/512px-Google_Pay_Logo.svg.png",
+    "app_phonepe": "https://upload.wikimedia.org/wikipedia/commons/thumb/7/71/PhonePe_Logo.svg/512px-PhonePe_Logo.svg.png",
+    "app_paytm": "https://upload.wikimedia.org/wikipedia/commons/thumb/2/24/Paytm_Logo_%28standalone%29.svg/512px-Paytm_Logo_%28standalone%29.svg.png",
+    "app_bhim": "https://upload.wikimedia.org/wikipedia/commons/thumb/f/f9/BHIM_SVG_Logo.svg/512px-BHIM_SVG_Logo.svg.png",
+    "fallback": "https://images.unsplash.com/photo-1606312619070-d48b4c652a52?auto=format&fit=crop&w=600&q=80",
 }
 
 THEMES = {
-    "red_white": {"primary": "#E50920", "primary_dark": "#B50618", "bg": "#FFF0F2", "card": "#FFFFFF", "text": "#1C0508"},
-    "red_black": {"primary": "#E50920", "primary_dark": "#991B1B", "bg": "#111115", "card": "#1C1C24", "text": "#FFFFFF"},
-    "purple_white": {"primary": "#7C3AED", "primary_dark": "#5B21B6", "bg": "#F5F3FF", "card": "#FFFFFF", "text": "#1C0B36"},
-    "purple_black": {"primary": "#8B5CF6", "primary_dark": "#5B21B6", "bg": "#0F0D18", "card": "#191627", "text": "#FFFFFF"},
-    "orange_white": {"primary": "#EA580C", "primary_dark": "#9A3412", "bg": "#FFF7ED", "card": "#FFFFFF", "text": "#230E03"},
-    "blue_white": {"primary": "#2563EB", "primary_dark": "#1D4ED8", "bg": "#EFF6FF", "card": "#FFFFFF", "text": "#0B192C"},
+    "red_white": {
+        "label": "Red + White (Default)",
+        "primary": "#C8102E",
+        "primary_dark": "#8F071E",
+        "primary_soft": "#FFE6EA",
+        "bg": "#FFF6F7",
+        "card": "#FFFFFF",
+        "text": "#190609",
+        "muted": "#6B5357",
+        "border": "#F1CFD5",
+        "nav_bg": "#FFFFFF",
+    },
+    "red_black": {
+        "label": "Red + Black",
+        "primary": "#E11D48",
+        "primary_dark": "#9F1239",
+        "primary_soft": "#2B1118",
+        "bg": "#0D0B0E",
+        "card": "#17141B",
+        "text": "#FAF5F7",
+        "muted": "#A999A0",
+        "border": "#2E252B",
+        "nav_bg": "#141117",
+    },
+    "purple_white": {
+        "label": "Purple + White",
+        "primary": "#6D28D9",
+        "primary_dark": "#4C1D95",
+        "primary_soft": "#EDE9FE",
+        "bg": "#F6F4FF",
+        "card": "#FFFFFF",
+        "text": "#1A0B36",
+        "muted": "#5E5278",
+        "border": "#DDD6FE",
+        "nav_bg": "#FFFFFF",
+    },
+    "purple_black": {
+        "label": "Purple + Black",
+        "primary": "#8B5CF6",
+        "primary_dark": "#5B21B6",
+        "primary_soft": "#221938",
+        "bg": "#0E0C17",
+        "card": "#181526",
+        "text": "#F7F5FF",
+        "muted": "#A39BC2",
+        "border": "#2C2642",
+        "nav_bg": "#151221",
+    },
+    "orange_white": {
+        "label": "Orange + White",
+        "primary": "#EA580C",
+        "primary_dark": "#9A3412",
+        "primary_soft": "#FFEDD5",
+        "bg": "#FFF8F2",
+        "card": "#FFFFFF",
+        "text": "#220E04",
+        "muted": "#725749",
+        "border": "#FED7AA",
+        "nav_bg": "#FFFFFF",
+    },
+    "blue_white": {
+        "label": "Blue + White",
+        "primary": "#1D4ED8",
+        "primary_dark": "#1E3A8A",
+        "primary_soft": "#DBEAFE",
+        "bg": "#F2F7FF",
+        "card": "#FFFFFF",
+        "text": "#0A1730",
+        "muted": "#516382",
+        "border": "#BFDBFE",
+        "nav_bg": "#FFFFFF",
+    },
 }
 
 
 class SiteConfig(db.Model):
     id = db.Column(db.Integer, primary_key=True)
-    site_name = db.Column(db.String(100), default="CrimsonVault")
+    site_name = db.Column(db.String(100), default="Crimson Atelier")
     logo_url = db.Column(db.String(500), default=IMG["logo"])
     auth_bg_url = db.Column(db.String(500), default=IMG["auth_bg"])
     bonus_banner_url = db.Column(db.String(500), default=IMG["bonus_banner"])
@@ -63,11 +136,11 @@ class SiteConfig(db.Model):
     referral_commission_pct = db.Column(db.Integer, default=30)
     referral_milestone_count = db.Column(db.Integer, default=5)
     referral_milestone_bonus = db.Column(db.Integer, default=1000)
-    upi_id = db.Column(db.String(120), default="crimsonvault@upi")
-    upi_payee_name = db.Column(db.String(120), default="CrimsonVault")
-    telegram_support_url = db.Column(db.String(300), default="https://t.me/crimsonvault_support")
-    gift_channel_url = db.Column(db.String(300), default="https://t.me/crimsonvault_gifts")
-    online_users_count = db.Column(db.Integer, default=1480)
+    upi_id = db.Column(db.String(120), default="crimsonatelier@upi")
+    upi_payee_name = db.Column(db.String(120), default="Crimson Atelier")
+    telegram_support_url = db.Column(db.String(300), default="https://t.me/crimson_support")
+    gift_channel_url = db.Column(db.String(300), default="https://t.me/crimson_giftcodes")
+    online_users_count = db.Column(db.Integer, default=1640)
 
 
 class User(db.Model):
@@ -84,7 +157,7 @@ class User(db.Model):
     total_invested = db.Column(db.Integer, default=0)
     referral_code = db.Column(db.String(20), unique=True, nullable=False)
     invited_by = db.Column(db.String(20), nullable=True)
-    pay_method = db.Column(db.String(20), default="upi")  # upi | bank
+    pay_method = db.Column(db.String(20), default="upi")
     upi_id = db.Column(db.String(120), default="")
     upi_holder = db.Column(db.String(120), default="")
     bank_holder = db.Column(db.String(120), default="")
@@ -104,13 +177,13 @@ class Banner(db.Model):
 
 class Announcement(db.Model):
     id = db.Column(db.Integer, primary_key=True)
-    text = db.Column(db.String(260), nullable=False)
+    text = db.Column(db.String(280), nullable=False)
     is_active = db.Column(db.Boolean, default=True)
 
 
 class Plan(db.Model):
     id = db.Column(db.Integer, primary_key=True)
-    category = db.Column(db.String(20), default="normal")  # normal | vip
+    category = db.Column(db.String(20), default="normal")
     badge_limit = db.Column(db.String(40), default="Limit 0/10")
     title = db.Column(db.String(140), nullable=False)
     image_url = db.Column(db.String(500), nullable=False)
@@ -138,8 +211,8 @@ class Task(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     title = db.Column(db.String(140), nullable=False)
     description = db.Column(db.String(240), nullable=False)
-    action_link = db.Column(db.String(300), default="https://t.me")
-    image_url = db.Column(db.String(500), default=IMG["task_icon"])
+    action_link = db.Column(db.String(300), default="https://youtube.com")
+    image_url = db.Column(db.String(500), default=IMG["normal_plan_1"])
     reward_amount = db.Column(db.Integer, nullable=False)
     is_active = db.Column(db.Boolean, default=True)
 
@@ -149,7 +222,7 @@ class TaskClaim(db.Model):
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
     task_id = db.Column(db.Integer, db.ForeignKey("task.id"), nullable=False)
     proof = db.Column(db.String(220), default="")
-    status = db.Column(db.String(25), default="Pending")  # Pending | Approved | Rejected
+    status = db.Column(db.String(25), default="Pending")
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
 
@@ -157,9 +230,9 @@ class RechargeOrder(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
     amount = db.Column(db.Integer, nullable=False)
-    method = db.Column(db.String(40), default="QR Code")
+    method = db.Column(db.String(40), default="UPI QR")
     utr = db.Column(db.String(80), nullable=False)
-    status = db.Column(db.String(25), default="Approved")  # Pending | Approved | Rejected
+    status = db.Column(db.String(25), default="Approved")
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
 
@@ -168,7 +241,7 @@ class WithdrawOrder(db.Model):
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
     amount = db.Column(db.Integer, nullable=False)
     payout_summary = db.Column(db.String(220), nullable=False)
-    status = db.Column(db.String(25), default="Pending")  # Pending | Approved | Rejected
+    status = db.Column(db.String(25), default="Pending")
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
 
@@ -204,40 +277,40 @@ def seed_initial():
 
     if Banner.query.count() == 0:
         for i in range(1, 5):
-            db.session.add(Banner(title=f"Promo {i}", image_url=IMG[f"banner_{i}"], sort_order=i))
+            db.session.add(Banner(title=f"Spotlight {i}", image_url=IMG[f"banner_{i}"], sort_order=i))
 
     if Announcement.query.count() == 0:
-        db.session.add(Announcement(text="Live Rewards & Plans Active • Instant UTR Recharge • 30% Referral Commission + ₹1000 Milestone on 5 Invites"))
+        db.session.add(Announcement(text="Daily Check-In ₹10 Bonus • Instant UPI App & QR Recharge • 30% Referral Commission + ₹1000 Bonus on 5 Invites"))
 
     if Plan.query.count() == 0:
         normals = [
-            ("Starter Plan 1", "Limit 0/10", 300, 120, 360, 3),
-            ("Daily Boost Plan 2", "Limit 0/10", 600, 250, 1250, 5),
-            ("Rapid Return Plan 3", "Limit 0/8", 1000, 420, 2940, 7),
-            ("Growth Pack 4", "Limit 0/8", 1500, 580, 5800, 10),
-            ("Prime Pack 5", "Limit 0/5", 2200, 820, 11480, 14),
+            ("Reserve Harvest Box", "Limit 0/10", IMG["normal_plan_1"], 300, 120, 360, 3),
+            ("Cocoa Crisp Selection", "Limit 0/10", IMG["normal_plan_2"], 600, 250, 1250, 5),
+            ("Velvet Truffle Pack", "Limit 0/8", IMG["normal_plan_3"], 1000, 420, 2940, 7),
+            ("Roasted Praline Set", "Limit 0/8", IMG["normal_plan_4"], 1500, 580, 5800, 10),
+            ("Grand Atelier Hamper", "Limit 0/5", IMG["normal_plan_5"], 2200, 820, 11480, 14),
         ]
         vips = [
-            ("VIP Gold 1", "VIP 1", 4500, 1400, 28000, 20),
-            ("VIP Platinum 2", "VIP 2", 7500, 2400, 60000, 25),
-            ("VIP Diamond 3", "VIP 3", 12000, 3900, 117000, 30),
-            ("VIP Royal 4", "VIP 4", 18000, 5800, 203000, 35),
-            ("VIP Imperial 5", "VIP 5", 25000, 8200, 328000, 40),
+            ("VIP Gold Vault I", "VIP 1", IMG["vip_plan_1"], 4500, 1400, 28000, 20),
+            ("VIP Platinum Vault II", "VIP 2", IMG["vip_plan_2"], 7500, 2400, 60000, 25),
+            ("VIP Diamond Vault III", "VIP 3", IMG["vip_plan_3"], 12000, 3900, 117000, 30),
+            ("VIP Royal Vault IV", "VIP 4", IMG["vip_plan_4"], 18000, 5800, 203000, 35),
+            ("VIP Sovereign Vault V", "VIP 5", IMG["vip_plan_5"], 25000, 8200, 328000, 40),
         ]
-        for title, badge, price, daily, tot, days in normals:
-            db.session.add(Plan(category="normal", badge_limit=badge, title=title, image_url=IMG["normal_plan"], price=price, daily_income=daily, total_income=tot, end_days=days))
-        for title, badge, price, daily, tot, days in vips:
-            db.session.add(Plan(category="vip", badge_limit=badge, title=title, image_url=IMG["vip_plan"], price=price, daily_income=daily, total_income=tot, end_days=days))
+        for title, badge, pic, price, daily, tot, days in normals:
+            db.session.add(Plan(category="normal", badge_limit=badge, title=title, image_url=pic, price=price, daily_income=daily, total_income=tot, end_days=days))
+        for title, badge, pic, price, daily, tot, days in vips:
+            db.session.add(Plan(category="vip", badge_limit=badge, title=title, image_url=pic, price=price, daily_income=daily, total_income=tot, end_days=days))
 
     if Task.query.count() == 0:
         db.session.add_all([
-            Task(title="Subscribe YouTube Channel", description="Subscribe to our official channel and submit your channel/handle proof.", action_link="https://youtube.com", image_url=IMG["task_icon"], reward_amount=25),
-            Task(title="Join Telegram & Send Message", description="Join our Telegram group, post a message, and enter your Telegram username.", action_link="https://t.me", image_url=IMG["task_icon"], reward_amount=30),
-            Task(title="Submit Gmail Confirmation", description="Submit your active Gmail address for reward verification.", action_link="https://mail.google.com", image_url=IMG["task_icon"], reward_amount=40),
+            Task(title="Subscribe Official YouTube Channel", description="Subscribe to our channel and submit your YouTube handle or link.", action_link="https://youtube.com", image_url=IMG["normal_plan_1"], reward_amount=25),
+            Task(title="Join Telegram & Send Message", description="Join our Telegram community, send a message, and submit your @username.", action_link="https://t.me", image_url=IMG["normal_plan_2"], reward_amount=30),
+            Task(title="Submit Verified Gmail Address", description="Enter your active Gmail address to complete profile verification.", action_link="https://mail.google.com", image_url=IMG["normal_plan_3"], reward_amount=40),
         ])
 
     if GiftCode.query.count() == 0:
-        db.session.add(GiftCode(code="GIFT50", amount=50, max_users=100))
+        db.session.add(GiftCode(code="WELCOME50", amount=50, max_users=100))
 
     db.session.commit()
 
@@ -326,393 +399,932 @@ HTML = """<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>{{ cfg.site_name }}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <style>
     :root {
       --primary: {{ th.primary }};
       --primary-dark: {{ th.primary_dark }};
+      --primary-soft: {{ th.primary_soft }};
       --bg: {{ th.bg }};
       --card: {{ th.card }};
       --text: {{ th.text }};
-      --green: #16A34A;
-      --blue: #2563EB;
+      --muted: {{ th.muted }};
+      --border: {{ th.border }};
+      --nav-bg: {{ th.nav_bg }};
+      --green: #15803D;
+      --green-soft: #DCFCE7;
+      --blue: #1D4ED8;
+      --blue-soft: #DBEAFE;
     }
-    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
-    body { background: var(--bg); color: var(--text); min-height: 100vh; overflow-x: hidden; }
-    .shell { max-width: 440px; margin: 0 auto; min-height: 100vh; background: var(--bg); padding-bottom: 86px; position: relative; box-shadow: 0 0 40px rgba(229,9,32,0.08); }
-    .page { display: none; padding: 12px; animation: pageIn .2s ease; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+      min-height: 100vh;
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+    h1, h2, .brand-serif {
+      font-family: 'Playfair Display', Georgia, serif;
+      letter-spacing: -0.01em;
+    }
+
+    /* Top Green Claim Banner Toast */
+    .claim-toast {
+      position: fixed;
+      top: 14px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-140%);
+      width: calc(100% - 28px);
+      max-width: 412px;
+      background: linear-gradient(90deg, #15803D, #16A34A);
+      color: #FFFFFF;
+      padding: 13px 16px;
+      border-radius: 16px;
+      box-shadow: 0 12px 28px rgba(21, 128, 61, 0.32);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 13px;
+      font-weight: 700;
+      z-index: 95;
+      transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .claim-toast.show { transform: translateX(-50%) translateY(0); }
+
+    .shell {
+      max-width: 440px;
+      margin: 0 auto;
+      min-height: 100vh;
+      background: var(--bg);
+      padding-bottom: 92px;
+      position: relative;
+      box-shadow: 0 0 50px rgba(25, 6, 9, 0.08);
+    }
+    .page { display: none; padding: 14px; animation: fadePage 0.22s ease; }
     .page.active { display: block; }
-    @keyframes pageIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+    @keyframes fadePage { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
 
-    .card { background: var(--card); border-radius: 18px; padding: 14px; box-shadow: 0 8px 22px rgba(229,9,32,0.06); margin-bottom: 12px; }
-    .btn { border: none; border-radius: 999px; padding: 11px 16px; font-weight: 800; font-size: 13px; cursor: pointer; position: relative; overflow: hidden; transition: transform .12s ease; }
-    .btn:active { transform: scale(.97); }
-    .btn-red { background: linear-gradient(90deg, var(--primary), var(--primary-dark)); color: #fff; box-shadow: 0 6px 16px rgba(229,9,32,0.25); }
-    .btn-green { background: linear-gradient(90deg, #16A34A, #15803D); color: #fff; box-shadow: 0 6px 16px rgba(22,163,74,0.22); }
-    .btn-blue { background: linear-gradient(90deg, #2563EB, #1D4ED8); color: #fff; box-shadow: 0 6px 16px rgba(37,99,235,0.22); }
-    .btn-light { background: #FFF0F2; color: var(--primary); border: 1px solid #FAD2D8; }
-    .btn-red::after, .btn-green::after, .btn-blue::after {
-      content: ""; position: absolute; top: 0; left: -120%; width: 45%; height: 100%;
-      background: linear-gradient(90deg, transparent, rgba(255,255,255,0.45), transparent);
-      transform: skewX(-22deg); animation: shineSweep 2.6s infinite;
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 15px;
+      box-shadow: 0 6px 20px rgba(25, 6, 9, 0.045);
+      margin-bottom: 12px;
     }
-    @keyframes shineSweep { 0% { left: -120%; } 55% { left: 160%; } 100% { left: 160%; } }
 
-    .inp, .sel { width: 100%; padding: 11px 13px; border-radius: 12px; border: 1px solid rgba(128,128,128,0.25); background: rgba(255,255,255,0.9); color: #1C0508; font-size: 13px; margin-bottom: 10px; outline: none; }
-    .inp:focus, .sel:focus { border-color: var(--primary); }
+    /* Subpage Header Bar (for dedicated pages) */
+    .sub-topbar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 14px;
+      padding: 6px 2px;
+    }
+    .back-btn {
+      width: 38px;
+      height: 38px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
 
-    /* Auth Screen */
-    .auth-wrap { min-height: 100vh; background: url('{{ cfg.auth_bg_url }}') center/cover no-repeat; position: relative; display: flex; align-items: center; justify-content: center; padding: 18px; }
-    .auth-grad { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(229,9,32,0.88) 0%, rgba(255,240,242,0.94) 55%, rgba(255,255,255,0.98) 100%); }
-    .auth-box { position: relative; z-index: 2; width: 100%; background: #fff; border-radius: 24px; padding: 22px 18px; box-shadow: 0 16px 36px rgba(229,9,32,0.16); color: #1C0508; }
-    .circle-logo { width: 76px; height: 76px; border-radius: 50%; object-fit: cover; border: 3px solid var(--primary); display: block; margin: 0 auto 8px; background: #FFF0F2; }
+    /* Buttons with clean shine animation */
+    .btn {
+      border: none;
+      border-radius: 14px;
+      padding: 12px 16px;
+      font-weight: 700;
+      font-size: 13px;
+      cursor: pointer;
+      position: relative;
+      overflow: hidden;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      text-decoration: none;
+      transition: transform 0.14s ease, opacity 0.14s ease;
+    }
+    .btn:active { transform: scale(0.98); }
+    .btn-red { background: linear-gradient(135deg, var(--primary), var(--primary-dark)); color: #FFFFFF; box-shadow: 0 8px 18px rgba(200, 16, 46, 0.24); }
+    .btn-green { background: linear-gradient(135deg, #16A34A, #15803D); color: #FFFFFF; box-shadow: 0 8px 18px rgba(21, 128, 61, 0.22); }
+    .btn-blue { background: linear-gradient(135deg, #2563EB, #1D4ED8); color: #FFFFFF; box-shadow: 0 8px 18px rgba(29, 78, 216, 0.22); }
+    .btn-soft { background: var(--primary-soft); color: var(--primary); border: 1px solid var(--border); }
+    .btn-red::after, .btn-green::after, .btn-blue::after {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: -130%;
+      width: 55%;
+      height: 100%;
+      background: linear-gradient(90deg, transparent, rgba(255,255,255,0.34), transparent);
+      transform: skewX(-20deg);
+      animation: btnShine 3.2s infinite;
+    }
+    @keyframes btnShine { 0% { left: -130%; } 55% { left: 170%; } 100% { left: 170%; } }
 
-    /* Carousel & Shortcuts */
-    .banner-box { position: relative; border-radius: 18px; overflow: hidden; height: 180px; background: #fff; box-shadow: 0 8px 20px rgba(229,9,32,0.08); }
-    .banner-box img { width: 100%; height: 100%; object-fit: cover; display: block; }
-    .dots { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; }
-    .dot { width: 8px; height: 8px; border-radius: 999px; background: rgba(255,255,255,0.55); cursor: pointer; }
-    .dot.active { width: 20px; background: #fff; }
+    .lbl { display: block; font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 5px; }
+    .inp, .sel {
+      width: 100%;
+      padding: 11px 13px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 13px;
+      font-family: inherit;
+      margin-bottom: 11px;
+      outline: none;
+    }
+    .inp:focus, .sel:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
+
+    /* Advanced Register / Login */
+    .auth-page {
+      min-height: 100vh;
+      background: url('{{ cfg.auth_bg_url }}') center/cover no-repeat;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+    }
+    .auth-scrim {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(165deg, rgba(25, 6, 9, 0.78) 0%, rgba(143, 7, 30, 0.72) 50%, rgba(25, 6, 9, 0.88) 100%);
+      backdrop-filter: blur(5px);
+    }
+    .auth-sheet {
+      position: relative;
+      z-index: 2;
+      width: 100%;
+      max-width: 410px;
+      background: rgba(255, 255, 255, 0.97);
+      color: #190609;
+      border-radius: 26px;
+      padding: 24px 20px;
+      box-shadow: 0 24px 50px rgba(0, 0, 0, 0.35);
+    }
+    .auth-logo {
+      width: 74px;
+      height: 74px;
+      border-radius: 50%;
+      object-fit: cover;
+      border: 3px solid #C8102E;
+      display: block;
+      margin: 0 auto 10px;
+    }
+    .mode-switch {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      background: #FFF1F3;
+      padding: 4px;
+      border-radius: 14px;
+      margin-bottom: 16px;
+      border: 1px solid #F3D2D7;
+    }
+    .mode-tab {
+      border: none;
+      background: transparent;
+      padding: 9px;
+      border-radius: 11px;
+      font-size: 12px;
+      font-weight: 800;
+      color: #6B5357;
+      cursor: pointer;
+    }
+    .mode-tab.active { background: #C8102E; color: #FFFFFF; }
+
+    /* Carousel & Grid */
+    .hero-slider { position: relative; border-radius: 20px; overflow: hidden; height: 184px; border: 1px solid var(--border); background: var(--card); }
+    .hero-slider img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .slider-dots { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; }
+    .s-dot { width: 8px; height: 8px; border-radius: 999px; background: rgba(255,255,255,0.55); cursor: pointer; }
+    .s-dot.active { width: 22px; background: #FFFFFF; }
 
     .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; margin: 12px 0; }
     .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-    .quick-card { background: var(--card); border-radius: 16px; padding: 13px 6px; text-align: center; cursor: pointer; box-shadow: 0 6px 16px rgba(229,9,32,0.06); }
-    .quick-ico { font-size: 20px; font-weight: 900; color: var(--primary); margin-bottom: 4px; }
-    .quick-lbl { font-size: 12px; font-weight: 800; }
+    .action-tile {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 13px 8px;
+      text-align: center;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      box-shadow: 0 6px 16px rgba(25, 6, 9, 0.04);
+    }
+    .tile-badge {
+      width: 38px;
+      height: 38px;
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
 
-    .ticker { background: #fff; border-left: 4px solid var(--primary); border-radius: 12px; padding: 8px 10px; font-size: 12px; font-weight: 700; color: #1C0508; overflow: hidden; white-space: nowrap; margin-bottom: 12px; }
-    .ticker span { display: inline-block; padding-left: 100%; animation: marquee 16s linear infinite; }
-    @keyframes marquee { 0% { transform: translateX(0); } 100% { transform: translateX(-100%); } }
+    .ann-strip {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--primary);
+      border-radius: 14px;
+      padding: 9px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      overflow: hidden;
+      white-space: nowrap;
+      margin-bottom: 12px;
+    }
+    .ann-strip span { display: inline-block; padding-left: 100%; animation: annScroll 17s linear infinite; }
+    @keyframes annScroll { 0% { transform: translateX(0); } 100% { transform: translateX(-100%); } }
 
-    .tabs-2 { display: grid; grid-template-columns: 1fr 1fr; background: var(--card); border-radius: 14px; padding: 4px; margin-bottom: 12px; }
-    .tab-b { border: none; background: transparent; padding: 10px; border-radius: 11px; font-weight: 800; font-size: 13px; color: #777; cursor: pointer; }
-    .tab-b.active { background: var(--primary); color: #fff; }
+    .seg-tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 15px;
+      padding: 4px;
+      margin-bottom: 12px;
+    }
+    .seg-btn {
+      border: none;
+      background: transparent;
+      padding: 10px;
+      border-radius: 12px;
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .seg-btn.active { background: var(--primary); color: #FFFFFF; }
 
-    .plan-card { background: var(--card); border-radius: 20px; padding: 14px; margin-bottom: 12px; box-shadow: 0 8px 20px rgba(229,9,32,0.07); }
-    .plan-row { display: grid; grid-template-columns: 1fr 1.15fr; gap: 12px; align-items: center; }
-    .plan-img { position: relative; border-radius: 14px; overflow: hidden; height: 106px; background: #FFF0F2; }
-    .plan-img img { width: 100%; height: 100%; object-fit: cover; }
-    .plan-tag { position: absolute; top: 6px; left: 6px; background: rgba(28,5,8,0.8); color: #fff; font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 7px; }
-    .p-line { display: flex; justify-content: space-between; font-size: 12px; padding: 4px 0; border-bottom: 1px dashed rgba(128,128,128,0.18); }
-    .p-line b { color: var(--primary); }
+    .plan-item {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 14px;
+      margin-bottom: 12px;
+      box-shadow: 0 8px 20px rgba(25, 6, 9, 0.045);
+    }
+    .plan-grid { display: grid; grid-template-columns: 118px 1fr; gap: 12px; align-items: center; }
+    .plan-thumb { position: relative; border-radius: 14px; overflow: hidden; height: 104px; border: 1px solid var(--border); }
+    .plan-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .plan-limit { position: absolute; top: 6px; left: 6px; background: rgba(25, 6, 9, 0.82); color: #FFFFFF; font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 7px; }
+    .metric-row { display: flex; justify-content: space-between; align-items: center; font-size: 12px; padding: 4.5px 0; border-bottom: 1px dashed var(--border); }
+    .metric-row:last-child { border-bottom: none; }
+    .metric-row span:first-child { color: var(--muted); font-weight: 600; }
+    .metric-row span:last-child { font-weight: 800; color: var(--primary); }
 
-    .red-head { background: linear-gradient(135deg, var(--primary), var(--primary-dark)); color: #fff; padding: 18px 14px 36px; border-bottom-left-radius: 24px; border-bottom-right-radius: 24px; text-align: center; }
-    .overlap-box { margin: -24px 0 12px; background: var(--card); border-radius: 18px; padding: 14px 8px; display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; box-shadow: 0 8px 20px rgba(229,9,32,0.08); }
+    .header-card {
+      background: linear-gradient(145deg, var(--primary), var(--primary-dark));
+      color: #FFFFFF;
+      padding: 20px 16px 38px;
+      border-bottom-left-radius: 26px;
+      border-bottom-right-radius: 26px;
+      text-align: center;
+    }
+    .stat-float {
+      margin: -24px 0 12px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 14px 8px;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      text-align: center;
+      box-shadow: 0 8px 20px rgba(25, 6, 9, 0.06);
+    }
 
-    .bnav { position: fixed; bottom: 0; left: 50%; transform: translateX(-50%); width: 100%; max-width: 440px; height: 66px; background: #fff; border-top: 1px solid #F5D5DA; display: grid; grid-template-columns: repeat(5, 1fr); align-items: center; z-index: 40; }
-    .bnav-btn { background: none; border: none; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 11px; font-weight: 700; color: #888; cursor: pointer; }
-    .bnav-btn.active { color: var(--primary); }
-    .bnav-center { width: 56px; height: 56px; border-radius: 50%; border: 4px solid #fff; background: var(--primary); color: #fff; font-weight: 900; font-size: 11px; margin: -22px auto 0; display: flex; align-items: center; justify-content: center; box-shadow: 0 8px 18px rgba(229,9,32,0.35); cursor: pointer; }
+    .menu-link {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 13px 6px;
+      border-bottom: 1px solid var(--border);
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .menu-link:last-child { border-bottom: none; }
 
-    .modal { position: fixed; inset: 0; background: rgba(0,0,0,0.68); display: none; align-items: center; justify-content: center; padding: 16px; z-index: 60; }
-    .modal.show { display: flex; }
-    .modal-panel { width: 100%; max-width: 400px; background: #fff; color: #1C0508; border-radius: 22px; padding: 20px; max-height: 88vh; overflow-y: auto; animation: pageIn .2s ease; }
-    .admin-panel { max-width: 1060px; margin: 14px auto; padding: 0 14px 40px; display: none; }
-    .admin-panel.show { display: block; }
-    .list-item { display: flex; justify-content: space-between; align-items: center; padding: 10px 4px; border-bottom: 1px solid rgba(128,128,128,0.16); font-size: 12px; gap: 8px; }
+    .pay-app-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 9px; margin-bottom: 12px; }
+    .pay-app-btn {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 10px;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--text);
+    }
+    .pay-app-btn img { width: 26px; height: 26px; object-fit: contain; border-radius: 6px; background: #FFFFFF; padding: 2px; }
+
+    /* Bottom Navigation */
+    .bottom-bar {
+      position: fixed;
+      bottom: 0;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 100%;
+      max-width: 440px;
+      height: 68px;
+      background: var(--nav-bg);
+      border-top: 1px solid var(--border);
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      align-items: center;
+      z-index: 45;
+    }
+    .b-tab {
+      background: none;
+      border: none;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .b-tab.active { color: var(--primary); }
+    .b-center-wrap { display: flex; justify-content: center; }
+    .b-center {
+      width: 58px;
+      height: 58px;
+      border-radius: 50%;
+      border: 4px solid var(--nav-bg);
+      background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+      color: #FFFFFF;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      margin-top: -24px;
+      box-shadow: 0 10px 22px rgba(200, 16, 46, 0.34);
+      cursor: pointer;
+      font-size: 10px;
+      font-weight: 800;
+    }
+
+    /* Welcome Popup */
+    .popup-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 4, 6, 0.68);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      z-index: 80;
+    }
+    .popup-backdrop.open { display: flex; }
+    .popup-card {
+      width: 100%;
+      max-width: 370px;
+      background: #FFFFFF;
+      color: #190609;
+      border-radius: 24px;
+      padding: 22px 18px;
+      text-align: center;
+      box-shadow: 0 24px 48px rgba(0, 0, 0, 0.3);
+      animation: fadePage 0.22s ease;
+    }
+
+    .admin-wrap { max-width: 1080px; margin: 16px auto; padding: 0 14px 40px; display: none; }
+    .admin-wrap.open { display: block; }
+    .row-line { display: flex; justify-content: space-between; align-items: center; padding: 10px 4px; border-bottom: 1px solid var(--border); font-size: 12px; gap: 8px; }
   </style>
 </head>
 <body>
 
-  <!-- ENTRY REGISTER / LOGIN -->
-  <div id="auth-screen" class="auth-wrap">
-    <div class="auth-grad"></div>
-    <div class="auth-box">
-      <img src="{{ cfg.logo_url }}" onerror="this.src='{{ fallback }}'" class="circle-logo" alt="Logo" />
-      <h1 style="text-align:center;font-size:21px;font-weight:900;">{{ cfg.site_name }}</h1>
-      <p id="auth-sub" style="text-align:center;font-size:12px;color:#666;margin:4px 0 14px;">Register with mobile number</p>
-      <div id="auth-err" style="display:none;background:#FFE4E8;color:#B50618;padding:9px 12px;border-radius:10px;font-size:12px;font-weight:700;margin-bottom:10px;"></div>
+  <!-- TOP GREEN CLAIM TOAST -->
+  <div id="claim-toast" class="claim-toast">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6L9 17l-5-5"/></svg>
+    <span id="claim-toast-text">₹10 claimed!</span>
+  </div>
+
+  <!-- SVG ICON DEFS -->
+  <svg style="display:none;" aria-hidden="true">
+    <symbol id="ico-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5z"/></symbol>
+    <symbol id="ico-income" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></symbol>
+    <symbol id="ico-task" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></symbol>
+    <symbol id="ico-refer" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+    <symbol id="ico-profile" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 20a8 8 0 0 1 16 0"/></symbol>
+    <symbol id="ico-arrow-up" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></symbol>
+    <symbol id="ico-arrow-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/></symbol>
+    <symbol id="ico-users" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+    <symbol id="ico-back" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></symbol>
+    <symbol id="ico-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
+    <symbol id="ico-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></symbol>
+  </svg>
+
+  <!-- ADVANCED REGISTER / LOGIN PAGE -->
+  <div id="auth-screen" class="auth-page">
+    <div class="auth-scrim"></div>
+    <div class="auth-sheet">
+      <img src="{{ cfg.logo_url }}" onerror="this.src='{{ fallback }}'" class="auth-logo" alt="Logo" />
+      <h1 style="text-align:center;font-size:22px;font-weight:800;">{{ cfg.site_name }}</h1>
+      <p style="text-align:center;font-size:12px;color:#6B5357;margin:4px 0 14px;">Classic rewards &amp; member access</p>
+
+      <div class="mode-switch">
+        <button type="button" class="mode-tab active" id="tab-reg-mode" onclick="setAuthMode('register')">Register</button>
+        <button type="button" class="mode-tab" id="tab-log-mode" onclick="setAuthMode('login')">Login</button>
+      </div>
+
+      <div id="auth-err" style="display:none;background:#FFE4E8;color:#9E0018;padding:10px 12px;border-radius:12px;font-size:12px;font-weight:700;margin-bottom:10px;"></div>
+
       <form id="auth-form">
-        <input class="inp" id="f-mobile" placeholder="Mobile number (1 per account)" required />
-        <input class="inp" type="password" id="f-pass" placeholder="Password (min 8 chars + 1 number)" required />
-        <div id="reg-extra">
-          <input class="inp" type="password" id="f-cpass" placeholder="Confirm password" />
-          <input class="inp" id="f-ref" placeholder="Referral code (optional)" />
+        <label class="lbl">Mobile Number</label>
+        <input class="inp" style="background:#FFF8F9;border-color:#F1CFD5;" id="a-mobile" placeholder="10-digit mobile number" required />
+
+        <label class="lbl">Password</label>
+        <input class="inp" style="background:#FFF8F9;border-color:#F1CFD5;" type="password" id="a-pass" placeholder="At least 8 characters &amp; 1 number" required />
+
+        <div id="a-reg-fields">
+          <label class="lbl">Confirm Password</label>
+          <input class="inp" style="background:#FFF8F9;border-color:#F1CFD5;" type="password" id="a-cpass" placeholder="Re-enter password" />
+
+          <label class="lbl">Referral Code (Optional)</label>
+          <input class="inp" style="background:#FFF8F9;border-color:#F1CFD5;" id="a-ref" placeholder="Enter invite code if you have one" />
         </div>
-        <label style="display:flex;align-items:center;gap:6px;font-size:12px;margin-bottom:12px;">
-          <input type="checkbox" id="f-rem" checked /> Stay logged in (Remember me)
+
+        <label style="display:flex;align-items:center;gap:7px;font-size:12px;font-weight:600;color:#4B383C;margin-bottom:14px;">
+          <input type="checkbox" id="a-rem" checked /> Keep me signed in
         </label>
-        <button type="submit" class="btn btn-red" style="width:100%;" id="auth-btn">Register & Enter</button>
+
+        <button type="submit" class="btn btn-red" style="width:100%;" id="a-submit">Create Account</button>
       </form>
-      <div style="margin-top:12px;display:flex;justify-content:space-between;font-size:12px;">
-        <button type="button" onclick="toggleAuth()" style="background:none;border:none;color:var(--primary);font-weight:800;cursor:pointer;" id="auth-switch">Already registered? Login</button>
-        <button type="button" onclick="openModal('admin-login-modal')" style="background:none;border:none;color:#777;font-weight:700;cursor:pointer;">Admin</button>
+
+      <div style="margin-top:14px;text-align:center;">
+        <button type="button" onclick="openAdminScreen()" style="background:none;border:none;font-size:11px;font-weight:700;color:#6B5357;cursor:pointer;text-decoration:underline;">Admin Sign In</button>
       </div>
     </div>
   </div>
 
   <!-- MAIN USER APP -->
   <div class="shell" id="main-shell" style="display:none;">
+
     <!-- 1. HOME -->
     <section id="page-home" class="page active">
-      <div class="banner-box" id="carousel"></div>
+      <div class="hero-slider" id="hero-slider"></div>
 
       <div class="grid-3">
-        <div class="quick-card" onclick="openWithdraw()">
-          <div class="quick-ico">↑</div>
-          <div class="quick-lbl">Withdrawal</div>
+        <div class="action-tile" onclick="openSubpage('page-withdraw')">
+          <div class="tile-badge" style="background:var(--primary-soft);color:var(--primary);">
+            <svg width="18" height="18"><use href="#ico-arrow-up"/></svg>
+          </div>
+          <span style="font-size:12px;font-weight:800;">Withdrawal</span>
         </div>
-        <div class="quick-card" onclick="openRecharge()">
-          <div class="quick-ico" style="color:var(--green);">↓</div>
-          <div class="quick-lbl">Deposit</div>
+        <div class="action-tile" onclick="openSubpage('page-recharge')">
+          <div class="tile-badge" style="background:var(--green-soft);color:var(--green);">
+            <svg width="18" height="18"><use href="#ico-arrow-down"/></svg>
+          </div>
+          <span style="font-size:12px;font-weight:800;">Deposit</span>
         </div>
-        <div class="quick-card" onclick="openModal('online-modal')">
-          <div class="quick-ico" style="color:var(--blue);">●</div>
-          <div class="quick-lbl">Online</div>
+        <div class="action-tile" onclick="openSubpage('page-support')">
+          <div class="tile-badge" style="background:var(--blue-soft);color:var(--blue);">
+            <svg width="18" height="18"><use href="#ico-users"/></svg>
+          </div>
+          <span style="font-size:12px;font-weight:800;">Online ({{ cfg.online_users_count }})</span>
         </div>
       </div>
 
-      <div class="ticker"><span>{{ ann_text }}</span></div>
+      <div class="ann-strip"><span>{{ ann_text }}</span></div>
 
-      <div class="tabs-2">
-        <button type="button" class="tab-b active" id="btn-normal" onclick="switchCat('normal')">Normal Product</button>
-        <button type="button" class="tab-b" id="btn-vip" onclick="switchCat('vip')">VIP Product</button>
+      <div class="seg-tabs">
+        <button type="button" class="seg-btn active" id="seg-normal" onclick="selectPlanCat('normal')">Normal Product</button>
+        <button type="button" class="seg-btn" id="seg-vip" onclick="selectPlanCat('vip')">VIP Product</button>
       </div>
 
-      <div id="plans-container"></div>
+      <div id="plans-list"></div>
     </section>
 
     <!-- 2. INCOME -->
     <section id="page-income" class="page" style="padding:0;">
-      <div class="red-head">
-        <h2 style="font-size:18px;font-weight:900;">My Income & Orders</h2>
-        <div style="margin-top:8px;font-size:12px;background:rgba(0,0,0,0.2);display:inline-block;padding:4px 12px;border-radius:999px;">
-          Live Time: <span id="live-clock">00:00:00</span>
+      <div class="header-card">
+        <h2 style="font-size:20px;font-weight:800;">Income &amp; Holdings</h2>
+        <div style="margin-top:8px;font-size:12px;background:rgba(0,0,0,0.22);display:inline-block;padding:4px 12px;border-radius:999px;">
+          Clock: <span id="inc-clock">00:00:00</span>
         </div>
       </div>
-      <div class="grid-2" style="padding:0 12px;margin-top:-22px;">
-        <div class="card"><div style="font-size:11px;opacity:.7;">Total Income</div><div id="inc-val" style="font-size:20px;font-weight:900;color:var(--green);">₹0</div></div>
-        <div class="card"><div style="font-size:11px;opacity:.7;">Total Investment</div><div id="inv-val" style="font-size:20px;font-weight:900;color:var(--primary);">₹0</div></div>
+      <div class="grid-2" style="padding:0 14px;margin-top:-22px;">
+        <div class="card"><div style="font-size:11px;color:var(--muted);font-weight:700;">Total Income</div><div id="inc-total" style="font-size:21px;font-weight:800;color:var(--green);margin-top:2px;">₹0</div></div>
+        <div class="card"><div style="font-size:11px;color:var(--muted);font-weight:700;">Total Investment</div><div id="inc-invest" style="font-size:21px;font-weight:800;color:var(--primary);margin-top:2px;">₹0</div></div>
       </div>
-      <div class="card" style="margin:0 12px 12px;">
-        <h3 style="font-size:14px;font-weight:800;margin-bottom:8px;">Purchased Plans History</h3>
-        <div id="orders-list"></div>
+      <div class="card" style="margin:0 14px 14px;">
+        <h3 style="font-size:15px;font-weight:800;margin-bottom:8px;">Purchased Plans</h3>
+        <div id="inc-orders"></div>
       </div>
     </section>
 
     <!-- 3. TASK -->
     <section id="page-task" class="page">
       <div class="grid-2">
-        <div class="card"><div style="font-size:11px;opacity:.7;">Task Completed</div><div id="task-done-val" style="font-size:20px;font-weight:900;color:var(--blue);">0</div></div>
-        <div class="card"><div style="font-size:11px;opacity:.7;">Task Earning</div><div id="task-earn-val" style="font-size:20px;font-weight:900;color:var(--green);">₹0</div></div>
+        <div class="card"><div style="font-size:11px;color:var(--muted);font-weight:700;">Task Completed</div><div id="t-done" style="font-size:21px;font-weight:800;color:var(--blue);margin-top:2px;">0</div></div>
+        <div class="card"><div style="font-size:11px;color:var(--muted);font-weight:700;">Earning (₹)</div><div id="t-earn" style="font-size:21px;font-weight:800;color:var(--green);margin-top:2px;">₹0</div></div>
       </div>
-      <div id="tasks-container"></div>
+      <div id="tasks-list"></div>
     </section>
 
     <!-- 4. REFER -->
     <section id="page-refer" class="page" style="padding:0;">
-      <div class="red-head">
-        <h2 style="font-size:18px;font-weight:900;">Refer & Earn</h2>
-        <div style="font-size:26px;font-weight:900;margin-top:6px;" id="ref-count-big">0</div>
-        <div style="font-size:12px;opacity:.9;">Total Referred Users</div>
+      <div class="header-card">
+        <h2 style="font-size:20px;font-weight:800;">Refer &amp; Earn</h2>
+        <div id="r-total-big" style="font-size:28px;font-weight:800;margin-top:6px;">0</div>
+        <div style="font-size:12px;opacity:0.9;">Users Referred</div>
       </div>
-      <div class="overlap-box" style="margin:-22px 12px 12px;">
-        <div><div class="quick-lbl" id="ref-stat-users">0</div><div style="font-size:11px;opacity:.7;">Users Invited</div></div>
-        <div><div class="quick-lbl" style="color:var(--green);">{{ cfg.referral_commission_pct }}%</div><div style="font-size:11px;opacity:.7;">Per Recharge</div></div>
-        <div><div class="quick-lbl" style="color:var(--primary);">₹{{ cfg.referral_milestone_bonus }}</div><div style="font-size:11px;opacity:.7;">{{ cfg.referral_milestone_count }} Users Bonus</div></div>
+      <div class="stat-float" style="margin:-22px 14px 12px;">
+        <div><div id="r-stat-cnt" style="font-size:16px;font-weight:800;">0</div><div style="font-size:11px;color:var(--muted);">Referred</div></div>
+        <div><div style="font-size:16px;font-weight:800;color:var(--green);">{{ cfg.referral_commission_pct }}%</div><div style="font-size:11px;color:var(--muted);">Per Recharge</div></div>
+        <div><div style="font-size:16px;font-weight:800;color:var(--primary);">₹{{ cfg.referral_milestone_bonus }}</div><div style="font-size:11px;color:var(--muted);">{{ cfg.referral_milestone_count }} Invites Bonus</div></div>
       </div>
-      <div class="card" style="margin:0 12px 12px;">
-        <div style="font-size:13px;font-weight:800;">Referral Code: <span id="ref-code-show" style="color:var(--primary);"></span></div>
-        <div style="font-size:11px;opacity:.75;margin:4px 0 10px;" id="ref-link-show"></div>
+      <div class="card" style="margin:0 14px 12px;">
+        <div style="font-size:12px;color:var(--muted);font-weight:700;">Your Referral Code</div>
+        <div id="r-code" style="font-size:17px;font-weight:800;color:var(--primary);margin:2px 0 6px;"></div>
+        <div id="r-url" style="font-size:11px;color:var(--muted);word-break:break-all;margin-bottom:10px;"></div>
         <div class="grid-2">
-          <button type="button" class="btn btn-red" onclick="copyRef(false)">Copy Code</button>
-          <button type="button" class="btn btn-blue" onclick="copyRef(true)">Copy Invite URL</button>
+          <button type="button" class="btn btn-red" onclick="copyInvite(false)">Copy Code</button>
+          <button type="button" class="btn btn-blue" onclick="copyInvite(true)">Copy Link</button>
         </div>
       </div>
-      <div class="card" style="margin:0 12px 12px;"><h3 style="font-size:14px;font-weight:800;margin-bottom:6px;">Invited Members</h3><div id="ref-members-list"></div></div>
+      <div class="card" style="margin:0 14px 14px;">
+        <h3 style="font-size:14px;font-weight:800;margin-bottom:6px;">Referred Users</h3>
+        <div id="r-list"></div>
+      </div>
     </section>
 
     <!-- 5. PROFILE -->
     <section id="page-profile" class="page" style="padding:0;">
-      <div class="red-head" style="position:relative;">
-        <button type="button" onclick="openModal('settings-modal')" style="position:absolute;top:14px;right:14px;background:rgba(255,255,255,0.22);color:#fff;border:none;border-radius:50%;width:34px;height:34px;font-size:16px;cursor:pointer;">⚙</button>
-        <h2 style="font-size:18px;font-weight:900;">Profile</h2>
+      <div class="header-card" style="position:relative;">
+        <button type="button" onclick="openSubpage('page-settings')" aria-label="Settings" style="position:absolute;top:14px;right:14px;width:36px;height:36px;border-radius:12px;border:none;background:rgba(255,255,255,0.2);color:#fff;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;">
+          <svg width="18" height="18"><use href="#ico-gear"/></svg>
+        </button>
+        <h2 style="font-size:20px;font-weight:800;">Profile</h2>
       </div>
-      <div class="card" style="margin:-24px 12px 12px;display:flex;align-items:center;gap:12px;">
-        <img id="p-avatar" src="{{ fallback }}" onerror="this.src='{{ fallback }}'" class="circle-logo" style="width:58px;height:58px;margin:0;" />
+
+      <div class="card" style="margin:-24px 14px 12px;display:flex;align-items:center;gap:12px;">
+        <img id="p-avatar" src="{{ fallback }}" onerror="this.src='{{ fallback }}'" style="width:60px;height:60px;border-radius:50%;object-fit:cover;border:2px solid var(--primary);" />
         <div>
-          <div id="p-name" style="font-size:15px;font-weight:900;"></div>
-          <div id="p-uid" style="font-size:11px;opacity:.7;"></div>
-          <span style="display:inline-block;margin-top:4px;background:var(--primary);color:#fff;font-size:10px;font-weight:800;padding:2px 8px;border-radius:999px;" id="p-vip">VIP0</span>
+          <div id="p-name" style="font-size:16px;font-weight:800;"></div>
+          <div id="p-uid" style="font-size:11px;color:var(--muted);font-weight:600;"></div>
+          <span style="display:inline-block;margin-top:5px;background:var(--primary-soft);color:var(--primary);font-size:11px;font-weight:800;padding:2px 9px;border-radius:999px;">Member Active</span>
         </div>
       </div>
 
-      <div class="grid-2" style="padding:0 12px;">
-        <div class="card"><div style="font-size:11px;opacity:.7;">Available Fund</div><div id="p-fund" style="font-size:20px;font-weight:900;color:var(--primary);">₹0</div></div>
-        <div class="card"><div style="font-size:11px;opacity:.7;">Income</div><div id="p-inc" style="font-size:20px;font-weight:900;color:var(--green);">₹0</div></div>
+      <div class="grid-2" style="padding:0 14px;">
+        <div class="card"><div style="font-size:11px;color:var(--muted);font-weight:700;">Available Fund</div><div id="p-fund" style="font-size:21px;font-weight:800;color:var(--primary);margin-top:2px;">₹0</div></div>
+        <div class="card"><div style="font-size:11px;color:var(--muted);font-weight:700;">Income</div><div id="p-inc" style="font-size:21px;font-weight:800;color:var(--green);margin-top:2px;">₹0</div></div>
       </div>
 
-      <div class="grid-2" style="padding:0 12px;margin-bottom:12px;">
-        <button type="button" class="btn btn-red" onclick="openWithdraw()">Withdrawal</button>
-        <button type="button" class="btn btn-green" onclick="openRecharge()">Recharge</button>
+      <div class="grid-2" style="padding:0 14px;margin-bottom:12px;">
+        <button type="button" class="btn btn-red" onclick="openSubpage('page-withdraw')">Withdrawal</button>
+        <button type="button" class="btn btn-green" onclick="openSubpage('page-recharge')">Recharge</button>
       </div>
 
-      <div class="card" style="margin:0 12px 12px;">
-        <div class="list-item" onclick="openModal('rec-hist-modal')"><span>Recharge History</span><span>›</span></div>
-        <div class="list-item" onclick="openModal('wd-hist-modal')"><span>Withdrawal History</span><span>›</span></div>
-        <div class="list-item" onclick="openModal('support-modal')"><span>Support</span><span>›</span></div>
-        <div class="list-item" onclick="openModal('bonus-modal')"><span>Daily Bonus (₹{{ cfg.daily_bonus_amount }}/day)</span><span>›</span></div>
-        <div class="list-item" onclick="openModal('gift-modal')"><span>Gift Codes</span><span>›</span></div>
-        <div class="list-item" style="color:var(--primary);font-weight:800;" onclick="logoutUser()"><span>Logout</span><span>›</span></div>
+      <div class="card" style="margin:0 14px 14px;">
+        <div class="menu-link" onclick="openSubpage('page-rec-history')"><span>Recharge History</span><svg width="16" height="16"><use href="#ico-chevron"/></svg></div>
+        <div class="menu-link" onclick="openSubpage('page-wd-history')"><span>Withdrawal History</span><svg width="16" height="16"><use href="#ico-chevron"/></svg></div>
+        <div class="menu-link" onclick="openSubpage('page-support')"><span>Support</span><svg width="16" height="16"><use href="#ico-chevron"/></svg></div>
+        <div class="menu-link" onclick="openSubpage('page-bonus')"><span>Daily Bonus (₹{{ cfg.daily_bonus_amount }})</span><svg width="16" height="16"><use href="#ico-chevron"/></svg></div>
+        <div class="menu-link" onclick="openSubpage('page-gift')"><span>Gift Codes</span><svg width="16" height="16"><use href="#ico-chevron"/></svg></div>
+        <div class="menu-link" style="color:var(--primary);" onclick="logoutNow()"><span>Logout</span><svg width="16" height="16"><use href="#ico-chevron"/></svg></div>
       </div>
     </section>
 
-    <!-- 5-ITEM BOTTOM NAV -->
-    <nav class="bnav">
-      <button type="button" class="bnav-btn active" id="nav-home" onclick="goPage('home')"><span>⌂</span><span>Home</span></button>
-      <button type="button" class="bnav-btn" id="nav-income" onclick="goPage('income')"><span>◔</span><span>Income</span></button>
-      <button type="button" class="bnav-center" onclick="goPage('task')">TASK</button>
-      <button type="button" class="bnav-btn" id="nav-refer" onclick="goPage('refer')"><span>★</span><span>Refer</span></button>
-      <button type="button" class="bnav-btn" id="nav-profile" onclick="goPage('profile')"><span>◉</span><span>Profile</span></button>
+    <!-- SEPARATE PAGE: RECHARGE (UPI APPS + REDIRECT FALLBACK + QR + UTR) -->
+    <section id="page-recharge" class="page">
+      <div class="sub-topbar">
+        <button type="button" class="back-btn" onclick="goTab('profile')"><svg width="18" height="18"><use href="#ico-back"/></svg></button>
+        <h2 style="font-size:19px;font-weight:800;">Recharge Fund</h2>
+      </div>
+
+      <div class="card" style="background:linear-gradient(135deg,var(--primary),var(--primary-dark));color:#fff;">
+        <div style="font-size:12px;opacity:0.9;">Current Balance</div>
+        <div id="rec-page-bal" style="font-size:28px;font-weight:800;margin:4px 0;">₹0</div>
+        <div style="font-size:12px;opacity:0.9;">Minimum Deposit: ₹{{ cfg.min_deposit }}</div>
+      </div>
+
+      <div class="card">
+        <label class="lbl">Select Amount</label>
+        <div class="grid-3" style="margin-bottom:10px;">
+          <button type="button" class="btn btn-soft" onclick="setRechargeAmount(200)">₹200</button>
+          <button type="button" class="btn btn-soft" onclick="setRechargeAmount(500)">₹500</button>
+          <button type="button" class="btn btn-soft" onclick="setRechargeAmount(1000)">₹1,000</button>
+        </div>
+
+        <label class="lbl">Or Enter Custom Amount</label>
+        <input class="inp" type="number" id="rec-amt-inp" placeholder="Minimum ₹{{ cfg.min_deposit }}" />
+
+        <label class="lbl">Pay via UPI App (Redirects to App or Alerts if Unavailable)</label>
+        <div class="pay-app-grid">
+          <button type="button" class="pay-app-btn" onclick="launchUpiApp('PhonePe', 'phonepe')">
+            <img src="{{ img.app_phonepe }}" onerror="this.src='{{ fallback }}'" alt="PhonePe" />
+            <span>PhonePe</span>
+          </button>
+          <button type="button" class="pay-app-btn" onclick="launchUpiApp('Google Pay', 'gpay')">
+            <img src="{{ img.app_gpay }}" onerror="this.src='{{ fallback }}'" alt="Google Pay" />
+            <span>Google Pay</span>
+          </button>
+          <button type="button" class="pay-app-btn" onclick="launchUpiApp('Paytm', 'paytm')">
+            <img src="{{ img.app_paytm }}" onerror="this.src='{{ fallback }}'" alt="Paytm" />
+            <span>Paytm</span>
+          </button>
+          <button type="button" class="pay-app-btn" onclick="launchUpiApp('BHIM UPI', 'bhim')">
+            <img src="{{ img.app_bhim }}" onerror="this.src='{{ fallback }}'" alt="BHIM" />
+            <span>BHIM UPI</span>
+          </button>
+        </div>
+
+        <button type="button" class="btn btn-green" style="width:100%;" onclick="generateQrStep()">Add Fund &amp; Generate QR</button>
+      </div>
+
+      <div id="qr-wait-card" class="card" style="display:none;text-align:center;">
+        <div style="font-size:14px;font-weight:800;color:var(--primary);">Please wait, we are generating QR code for you...</div>
+      </div>
+
+      <div id="qr-ready-card" class="card" style="display:none;text-align:center;">
+        <div style="font-size:13px;font-weight:800;margin-bottom:8px;">Scan QR Code to Pay (UPI: {{ cfg.upi_id }})</div>
+        <img id="qr-code-image" src="" alt="Payment QR" style="width:184px;height:184px;margin:0 auto 12px;display:block;border-radius:14px;border:1px solid var(--border);padding:8px;background:#fff;" />
+        <label class="lbl" style="text-align:left;">Submit Your UTR Number</label>
+        <input class="inp" id="rec-utr-inp" placeholder="Enter 12-digit UTR / Reference ID" />
+        <button type="button" class="btn btn-green" style="width:100%;" onclick="submitPaymentUtr()">Submit Payment</button>
+      </div>
+    </section>
+
+    <!-- SEPARATE PAGE: WITHDRAWAL -->
+    <section id="page-withdraw" class="page">
+      <div class="sub-topbar">
+        <button type="button" class="back-btn" onclick="goTab('profile')"><svg width="18" height="18"><use href="#ico-back"/></svg></button>
+        <h2 style="font-size:19px;font-weight:800;">Withdrawal</h2>
+      </div>
+
+      <div class="card" style="background:linear-gradient(135deg,var(--primary),var(--primary-dark));color:#fff;">
+        <div style="font-size:12px;opacity:0.9;">Total Income Balance</div>
+        <div id="wd-page-inc" style="font-size:28px;font-weight:800;margin:4px 0;">₹0</div>
+        <div style="font-size:12px;opacity:0.9;">Minimum Withdrawal: ₹{{ cfg.min_withdrawal }}</div>
+      </div>
+
+      <div class="card">
+        <label class="lbl">Payment Method</label>
+        <select class="sel" id="pm-type" onchange="switchPayMethodInputs()">
+          <option value="upi">UPI ID &amp; Holder Name</option>
+          <option value="bank">Bank Account (IFSC, Account No, Holder Name)</option>
+        </select>
+
+        <div id="pm-upi-box">
+          <label class="lbl">UPI ID</label>
+          <input class="inp" id="pm-upi-id" placeholder="yourname@upi" />
+          <label class="lbl">Account Holder Name</label>
+          <input class="inp" id="pm-upi-name" placeholder="Full name as on UPI" />
+        </div>
+
+        <div id="pm-bank-box" style="display:none;">
+          <label class="lbl">Account Holder Name</label>
+          <input class="inp" id="pm-bank-name" placeholder="Account holder name" />
+          <label class="lbl">Account Number</label>
+          <input class="inp" id="pm-bank-acc" placeholder="Bank account number" />
+          <label class="lbl">IFSC Code</label>
+          <input class="inp" id="pm-bank-ifsc" placeholder="e.g. HDFC0001234" />
+        </div>
+
+        <button type="button" class="btn btn-soft" style="width:100%;margin-bottom:14px;" onclick="saveWithdrawMethod()">Save Payment Method</button>
+
+        <label class="lbl">Withdrawal Amount (₹)</label>
+        <input class="inp" type="number" id="wd-amt-inp" placeholder="Minimum ₹{{ cfg.min_withdrawal }}" />
+        <button type="button" class="btn btn-red" style="width:100%;" onclick="confirmWithdraw()">Withdraw</button>
+      </div>
+    </section>
+
+    <!-- SEPARATE PAGE: DAILY BONUS -->
+    <section id="page-bonus" class="page">
+      <div class="sub-topbar">
+        <button type="button" class="back-btn" onclick="goTab('profile')"><svg width="18" height="18"><use href="#ico-back"/></svg></button>
+        <h2 style="font-size:19px;font-weight:800;">Daily Bonus</h2>
+      </div>
+      <div class="card" style="padding:0;overflow:hidden;">
+        <img src="{{ cfg.bonus_banner_url }}" onerror="this.src='{{ fallback }}'" style="width:100%;height:155px;object-fit:cover;display:block;" />
+        <div style="padding:15px;">
+          <div style="font-size:16px;font-weight:800;">Daily Reward: ₹{{ cfg.daily_bonus_amount }}</div>
+          <p style="font-size:12px;color:var(--muted);margin:4px 0 12px;">Claim your daily reward once every 24 hours.</p>
+          <button type="button" class="btn btn-green" style="width:100%;" onclick="doDailyClaim()">Claim Today Bonus</button>
+        </div>
+      </div>
+      <div class="card">
+        <h3 style="font-size:14px;font-weight:800;margin-bottom:6px;">Claim History</h3>
+        <div id="bonus-log-list"></div>
+      </div>
+    </section>
+
+    <!-- SEPARATE PAGE: GIFT CODES -->
+    <section id="page-gift" class="page">
+      <div class="sub-topbar">
+        <button type="button" class="back-btn" onclick="goTab('profile')"><svg width="18" height="18"><use href="#ico-back"/></svg></button>
+        <h2 style="font-size:19px;font-weight:800;">Gift Codes</h2>
+      </div>
+      <div class="card">
+        <label class="lbl">Enter Gift Code</label>
+        <input class="inp" id="gift-code-field" placeholder="Enter gift code" />
+        <button type="button" class="btn btn-red" style="width:100%;margin-bottom:10px;" onclick="doGiftClaim()">Submit Gift Code</button>
+        <a class="btn btn-blue" style="width:100%;" href="{{ cfg.gift_channel_url }}" target="_blank">Join Gift Code Channel</a>
+      </div>
+      <div class="card">
+        <h3 style="font-size:14px;font-weight:800;margin-bottom:6px;">Redeemed History</h3>
+        <div id="gift-log-list"></div>
+      </div>
+    </section>
+
+    <!-- SEPARATE PAGE: SUPPORT -->
+    <section id="page-support" class="page">
+      <div class="sub-topbar">
+        <button type="button" class="back-btn" onclick="goTab('profile')"><svg width="18" height="18"><use href="#ico-back"/></svg></button>
+        <h2 style="font-size:19px;font-weight:800;">Support</h2>
+      </div>
+      <div class="card">
+        <h3 style="font-size:16px;font-weight:800;margin-bottom:6px;">Need Assistance?</h3>
+        <p style="font-size:13px;color:var(--muted);margin-bottom:14px;">Connect directly with our official Telegram chat support for recharge, withdrawal, or task queries.</p>
+        <a class="btn btn-blue" style="width:100%;" href="{{ cfg.telegram_support_url }}" target="_blank">Chat Support</a>
+      </div>
+    </section>
+
+    <!-- SEPARATE PAGE: RECHARGE HISTORY -->
+    <section id="page-rec-history" class="page">
+      <div class="sub-topbar">
+        <button type="button" class="back-btn" onclick="goTab('profile')"><svg width="18" height="18"><use href="#ico-back"/></svg></button>
+        <h2 style="font-size:19px;font-weight:800;">Recharge History</h2>
+      </div>
+      <div class="card" id="rec-history-box"></div>
+    </section>
+
+    <!-- SEPARATE PAGE: WITHDRAWAL HISTORY -->
+    <section id="page-wd-history" class="page">
+      <div class="sub-topbar">
+        <button type="button" class="back-btn" onclick="goTab('profile')"><svg width="18" height="18"><use href="#ico-back"/></svg></button>
+        <h2 style="font-size:19px;font-weight:800;">Withdrawal History</h2>
+      </div>
+      <div class="card" id="wd-history-box"></div>
+    </section>
+
+    <!-- SEPARATE PAGE: ACCOUNT SETTINGS -->
+    <section id="page-settings" class="page">
+      <div class="sub-topbar">
+        <button type="button" class="back-btn" onclick="goTab('profile')"><svg width="18" height="18"><use href="#ico-back"/></svg></button>
+        <h2 style="font-size:19px;font-weight:800;">Account Settings</h2>
+      </div>
+      <div class="card">
+        <label class="lbl">Username</label>
+        <input class="inp" id="cfg-username" placeholder="Your display name" />
+        <label class="lbl">New Password</label>
+        <input class="inp" type="password" id="cfg-password" placeholder="Min 8 chars &amp; 1 number (optional)" />
+        <button type="button" class="btn btn-red" style="width:100%;" onclick="saveAccountSettings()">Update Profile</button>
+      </div>
+    </section>
+
+    <!-- 5-SECTION BOTTOM NAVIGATION -->
+    <nav class="bottom-bar">
+      <button type="button" class="b-tab active" id="tab-home" onclick="goTab('home')">
+        <svg width="20" height="20"><use href="#ico-home"/></svg><span>Home</span>
+      </button>
+      <button type="button" class="b-tab" id="tab-income" onclick="goTab('income')">
+        <svg width="20" height="20"><use href="#ico-income"/></svg><span>Income</span>
+      </button>
+      <div class="b-center-wrap">
+        <button type="button" class="b-center" onclick="goTab('task')">
+          <svg width="22" height="22"><use href="#ico-task"/></svg><span>Task</span>
+        </button>
+      </div>
+      <button type="button" class="b-tab" id="tab-refer" onclick="goTab('refer')">
+        <svg width="20" height="20"><use href="#ico-refer"/></svg><span>Refer</span>
+      </button>
+      <button type="button" class="b-tab" id="tab-profile" onclick="goTab('profile')">
+        <svg width="20" height="20"><use href="#ico-profile"/></svg><span>Profile</span>
+      </button>
     </nav>
   </div>
 
-  <!-- ADMIN PANEL -->
-  <div class="admin-panel" id="admin-panel">
-    <div class="card" style="display:flex;justify-content:space-between;align-items:center;">
-      <h2 style="font-size:18px;font-weight:900;color:var(--primary);">Admin Control Panel</h2>
-      <button type="button" class="btn btn-light" onclick="exitAdmin()">Exit Admin</button>
-    </div>
-
-    <div class="grid-2">
-      <div class="card">
-        <h3 style="font-size:14px;font-weight:800;margin-bottom:8px;">Site, Theme, UPI & Limits</h3>
-        <input class="inp" id="ad-site" value="{{ cfg.site_name }}" placeholder="Site Name" />
-        <input class="inp" id="ad-logo" value="{{ cfg.logo_url }}" placeholder="Logo Image URL" />
-        <select class="sel" id="ad-theme">
-          {% for k in themes.keys() %}
-          <option value="{{ k }}" {% if cfg.theme_key == k %}selected{% endif %}>{{ k }}</option>
-          {% endfor %}
-        </select>
-        <input class="inp" id="ad-upi" value="{{ cfg.upi_id }}" placeholder="UPI ID for QR" />
-        <input class="inp" id="ad-upi-name" value="{{ cfg.upi_payee_name }}" placeholder="UPI Payee Name" />
-        <div class="grid-2">
-          <input class="inp" type="number" id="ad-mindep" value="{{ cfg.min_deposit }}" placeholder="Min Deposit" />
-          <input class="inp" type="number" id="ad-minwd" value="{{ cfg.min_withdrawal }}" placeholder="Min Withdraw" />
-        </div>
-        <input class="inp" id="ad-tg" value="{{ cfg.telegram_support_url }}" placeholder="Telegram Support URL" />
-        <input class="inp" id="ad-gift-tg" value="{{ cfg.gift_channel_url }}" placeholder="Gift Code Channel URL" />
-        <button type="button" class="btn btn-red" style="width:100%;" onclick="adminSaveConfig()">Save All Settings</button>
-      </div>
-
-      <div class="card">
-        <h3 style="font-size:14px;font-weight:800;margin-bottom:8px;">Add Plan & Gift Code</h3>
-        <input class="inp" id="ad-ptitle" placeholder="Plan Title" />
-        <input class="inp" id="ad-pimg" value="{{ img.normal_plan }}" placeholder="Plan Image URL" />
-        <select class="sel" id="ad-pcat"><option value="normal">Normal Product</option><option value="vip">VIP Product</option></select>
-        <div class="grid-2">
-          <input class="inp" type="number" id="ad-pprice" value="500" placeholder="Price" />
-          <input class="inp" type="number" id="ad-pdaily" value="200" placeholder="Per Day" />
-          <input class="inp" type="number" id="ad-ptotal" value="600" placeholder="Total" />
-          <input class="inp" type="number" id="ad-pdays" value="3" placeholder="End Day" />
-        </div>
-        <button type="button" class="btn btn-green" style="width:100%;margin-bottom:14px;" onclick="adminAddPlan()">Add Plan</button>
-
-        <div class="grid-2">
-          <input class="inp" id="ad-gcode" placeholder="Gift Code (e.g. WIN100)" />
-          <input class="inp" type="number" id="ad-gamt" value="100" placeholder="Amount ₹" />
-        </div>
-        <button type="button" class="btn btn-blue" style="width:100%;" onclick="adminAddGift()">Generate Gift Code</button>
-      </div>
-    </div>
-
-    <div class="grid-2">
-      <div class="card"><h3 style="font-size:14px;font-weight:800;margin-bottom:8px;">Pending Task Approvals</h3><div id="ad-tasks"></div></div>
-      <div class="card"><h3 style="font-size:14px;font-weight:800;margin-bottom:8px;">Withdrawal Requests</h3><div id="ad-withdraws"></div></div>
-    </div>
-    <div class="card"><h3 style="font-size:14px;font-weight:800;margin-bottom:8px;">Users & Recharge UTRs</h3><div id="ad-users"></div></div>
-  </div>
-
   <!-- WELCOME POPUP (SHOWN ON EVERY WEB ENTRY WHEN LOGGED IN) -->
-  <div class="modal" id="welcome-modal">
-    <div class="modal-panel" style="text-align:center;">
-      <img src="{{ cfg.logo_url }}" onerror="this.src='{{ fallback }}'" class="circle-logo" alt="Logo" />
-      <div style="font-size:13px;color:#666;">Welcome to</div>
-      <div style="font-size:22px;font-weight:900;color:var(--primary);">{{ cfg.site_name }}</div>
-      <div style="background:#FFF0F2;border-radius:14px;padding:12px;margin:12px 0 16px;text-align:left;font-size:13px;line-height:1.7;">
+  <div class="popup-backdrop" id="welcome-popup">
+    <div class="popup-card">
+      <img src="{{ cfg.logo_url }}" onerror="this.src='{{ fallback }}'" class="auth-logo" alt="Logo" />
+      <div style="font-size:12px;color:#6B5357;font-weight:600;">Welcome to</div>
+      <div style="font-size:22px;font-weight:800;color:#C8102E;margin-top:2px;">{{ cfg.site_name }}</div>
+      <div style="background:#FFF2F4;border:1px solid #F3D2D7;border-radius:16px;padding:13px;margin:14px 0 18px;text-align:left;font-size:13px;line-height:1.75;">
         <div>• Minimum Deposit Amount: <b>₹{{ cfg.min_deposit }}</b></div>
         <div>• Minimum Withdrawal Amount: <b>₹{{ cfg.min_withdrawal }}</b></div>
       </div>
-      <button type="button" class="btn btn-red" style="width:100%;" onclick="closeModal('welcome-modal')">Continue</button>
+      <button type="button" class="btn btn-red" style="width:100%;" onclick="dismissWelcome()">Continue</button>
     </div>
   </div>
 
-  <!-- WITHDRAW MODAL -->
-  <div class="modal" id="withdraw-modal">
-    <div class="modal-panel">
-      <h3 style="font-size:17px;font-weight:900;margin-bottom:6px;">Withdrawal</h3>
-      <div style="background:#FFF0F2;padding:12px;border-radius:14px;margin-bottom:10px;">
-        <div style="font-size:11px;color:#666;">Total Income Balance</div>
-        <div id="wd-big-inc" style="font-size:24px;font-weight:900;color:var(--primary);">₹0</div>
-        <div style="font-size:11px;color:#666;">Min Withdrawal: ₹{{ cfg.min_withdrawal }}</div>
-      </div>
-      <select class="sel" id="wd-method-type" onchange="togglePayFields()">
-        <option value="upi">UPI ID & Name</option>
-        <option value="bank">Bank Account (IFSC, Acc No, Holder)</option>
-      </select>
-      <div id="upi-fields">
-        <input class="inp" id="wd-upi-id" placeholder="Enter UPI ID (e.g. name@upi)" />
-        <input class="inp" id="wd-upi-name" placeholder="UPI Holder Name" />
-      </div>
-      <div id="bank-fields" style="display:none;">
-        <input class="inp" id="wd-bank-holder" placeholder="Account Holder Name" />
-        <input class="inp" id="wd-bank-acc" placeholder="Account Number" />
-        <input class="inp" id="wd-bank-ifsc" placeholder="IFSC Code" />
-      </div>
-      <button type="button" class="btn btn-light" style="width:100%;margin-bottom:10px;" onclick="savePaymentMethod()">Save Payment Method</button>
-      <input class="inp" type="number" id="wd-amount" placeholder="Enter withdrawal amount (min ₹{{ cfg.min_withdrawal }})" />
-      <p style="font-size:11px;color:#666;margin-bottom:10px;">Note: Ensure payment details are accurate before submitting.</p>
+  <!-- ADMIN LOGIN POPUP -->
+  <div class="popup-backdrop" id="admin-auth-popup">
+    <div class="popup-card" style="text-align:left;">
+      <h3 style="font-size:18px;font-weight:800;margin-bottom:10px;">Admin Sign In</h3>
+      <label class="lbl">Admin ID</label>
+      <input class="inp" id="adm-login-id" placeholder="Enter Admin ID" />
+      <label class="lbl">Password</label>
+      <input class="inp" type="password" id="adm-login-pw" placeholder="Enter Admin Password" />
       <div class="grid-2">
-        <button type="button" class="btn btn-red" onclick="submitWithdraw()">Withdraw Now</button>
-        <button type="button" class="btn btn-light" onclick="closeModal('withdraw-modal')">Cancel</button>
+        <button type="button" class="btn btn-red" onclick="submitAdminLogin()">Sign In</button>
+        <button type="button" class="btn btn-soft" onclick="closePopup('admin-auth-popup')">Cancel</button>
       </div>
     </div>
   </div>
 
-  <!-- RECHARGE + QR + UTR MODAL -->
-  <div class="modal" id="recharge-modal">
-    <div class="modal-panel">
-      <h3 style="font-size:17px;font-weight:900;margin-bottom:6px;">Recharge</h3>
-      <div style="background:#FFF0F2;padding:12px;border-radius:14px;margin-bottom:10px;">
-        <div style="font-size:11px;color:#666;">Current Balance</div>
-        <div id="rec-big-bal" style="font-size:24px;font-weight:900;color:var(--green);">₹0</div>
-        <div style="font-size:11px;color:#666;">Min Deposit: ₹{{ cfg.min_deposit }}</div>
-      </div>
-      <div class="grid-3" style="margin-bottom:8px;">
-        <button type="button" class="btn btn-light" onclick="setRecAmt(200)">₹200</button>
-        <button type="button" class="btn btn-light" onclick="setRecAmt(500)">₹500</button>
-        <button type="button" class="btn btn-light" onclick="setRecAmt(1000)">₹1000</button>
-      </div>
-      <input class="inp" type="number" id="rec-amount" placeholder="Custom amount (min ₹{{ cfg.min_deposit }})" />
-      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:10px;text-align:center;">
-        <a id="upi-gpay-link" href="#" style="background:#FFF0F2;padding:6px;border-radius:10px;text-decoration:none;font-size:11px;font-weight:800;color:#2563EB;">Google Pay</a>
-        <a id="upi-phonepe-link" href="#" style="background:#FFF0F2;padding:6px;border-radius:10px;text-decoration:none;font-size:11px;font-weight:800;color:#7C3AED;">PhonePe</a>
-        <a id="upi-paytm-link" href="#" style="background:#FFF0F2;padding:6px;border-radius:10px;text-decoration:none;font-size:11px;font-weight:800;color:#0284C7;">Paytm</a>
-      </div>
-      <button type="button" class="btn btn-green" style="width:100%;margin-bottom:8px;" onclick="startQrGeneration()">Add Fund (Generate QR)</button>
-      <div id="qr-loading" style="display:none;text-align:center;padding:12px;font-size:12px;font-weight:700;color:var(--primary);">Please wait, we are generating QR code for you...</div>
-      <div id="qr-box" style="display:none;text-align:center;background:#FFF0F2;padding:12px;border-radius:14px;margin-bottom:8px;">
-        <img id="qr-img" src="" alt="QR Code" style="width:170px;height:170px;margin:0 auto 8px;display:block;border-radius:10px;background:#fff;padding:6px;" />
-        <input class="inp" id="rec-utr" placeholder="Submit your 12-digit UTR number" />
-        <button type="button" class="btn btn-green" style="width:100%;" onclick="submitRechargeUtr()">Submit Payment</button>
-      </div>
-      <button type="button" class="btn btn-light" style="width:100%;" onclick="closeModal('recharge-modal')">Close</button>
+  <!-- ADMIN FULL PANEL -->
+  <div class="admin-wrap" id="admin-panel">
+    <div class="card" style="display:flex;justify-content:space-between;align-items:center;">
+      <h2 style="font-size:20px;font-weight:800;color:var(--primary);">Admin Panel — Live Control</h2>
+      <button type="button" class="btn btn-soft" onclick="closeAdminPanel()">Back</button>
     </div>
-  </div>
 
-  <!-- OTHER MODALS -->
-  <div class="modal" id="online-modal"><div class="modal-panel" style="text-align:center;"><h3 style="font-weight:900;margin-bottom:6px;">Online Users</h3><p style="font-size:13px;margin-bottom:12px;">Active users online: <b>{{ cfg.online_users_count }}</b></p><button type="button" class="btn btn-red" style="width:100%;" onclick="closeModal('online-modal')">OK</button></div></div>
-  <div class="modal" id="bonus-modal"><div class="modal-panel"><img src="{{ cfg.bonus_banner_url }}" onerror="this.src='{{ fallback }}'" style="width:100%;height:130px;object-fit:cover;border-radius:14px;margin-bottom:10px;" /><h3 style="font-weight:900;margin-bottom:4px;">Daily Bonus (₹{{ cfg.daily_bonus_amount }})</h3><p style="font-size:12px;color:#666;margin-bottom:10px;">Claim once every day.</p><button type="button" class="btn btn-green" style="width:100%;margin-bottom:10px;" onclick="claimDailyBonus()">Claim Today Bonus</button><div id="bonus-history" style="font-size:12px;margin-bottom:10px;"></div><button type="button" class="btn btn-light" style="width:100%;" onclick="closeModal('bonus-modal')">Close</button></div></div>
-  <div class="modal" id="gift-modal"><div class="modal-panel"><h3 style="font-weight:900;margin-bottom:8px;">Gift Codes</h3><input class="inp" id="gift-code-inp" placeholder="Enter gift code" /><button type="button" class="btn btn-red" style="width:100%;margin-bottom:8px;" onclick="claimGiftCode()">Redeem Gift Code</button><a class="btn btn-blue" style="display:block;text-align:center;text-decoration:none;margin-bottom:8px;" href="{{ cfg.gift_channel_url }}" target="_blank">Join Gift Code Channel</a><div id="gift-history" style="font-size:12px;margin-bottom:8px;"></div><button type="button" class="btn btn-light" style="width:100%;" onclick="closeModal('gift-modal')">Close</button></div></div>
-  <div class="modal" id="support-modal"><div class="modal-panel"><h3 style="font-weight:900;margin-bottom:8px;">Support</h3><p style="font-size:12px;color:#666;margin-bottom:10px;">Need help with deposits, withdrawals, or task approval? Chat with support on Telegram.</p><a class="btn btn-blue" style="display:block;text-align:center;text-decoration:none;margin-bottom:8px;" href="{{ cfg.telegram_support_url }}" target="_blank">Chat Support (Telegram)</a><button type="button" class="btn btn-light" style="width:100%;" onclick="closeModal('support-modal')">Close</button></div></div>
-  <div class="modal" id="rec-hist-modal"><div class="modal-panel"><h3 style="font-weight:900;margin-bottom:8px;">Recharge History</h3><div id="rec-hist-list" style="font-size:12px;margin-bottom:10px;"></div><button type="button" class="btn btn-light" style="width:100%;" onclick="closeModal('rec-hist-modal')">Close</button></div></div>
-  <div class="modal" id="wd-hist-modal"><div class="modal-panel"><h3 style="font-weight:900;margin-bottom:8px;">Withdrawal History</h3><div id="wd-hist-list" style="font-size:12px;margin-bottom:10px;"></div><button type="button" class="btn btn-light" style="width:100%;" onclick="closeModal('wd-hist-modal')">Close</button></div></div>
-  <div class="modal" id="settings-modal"><div class="modal-panel"><h3 style="font-weight:900;margin-bottom:8px;">Account Settings</h3><input class="inp" id="st-name" placeholder="Change username" /><input class="inp" type="password" id="st-pass" placeholder="New password (min 8 chars + 1 num)" /><button type="button" class="btn btn-red" style="width:100%;margin-bottom:8px;" onclick="saveSettings()">Save Changes</button><button type="button" class="btn btn-light" style="width:100%;" onclick="closeModal('settings-modal')">Close</button></div></div>
-  <div class="modal" id="admin-login-modal"><div class="modal-panel"><h3 style="font-weight:900;margin-bottom:8px;">Admin Login</h3><input class="inp" id="adm-id" placeholder="Admin ID" /><input class="inp" type="password" id="adm-pass" placeholder="Admin Password" /><button type="button" class="btn btn-red" style="width:100%;margin-bottom:8px;" onclick="loginAdmin()">Login Admin</button><button type="button" class="btn btn-light" style="width:100%;" onclick="closeModal('admin-login-modal')">Close</button></div></div>
+    <div class="grid-2">
+      <div class="card">
+        <h3 style="font-size:15px;font-weight:800;margin-bottom:10px;">Theme, Site &amp; Payment Settings</h3>
+        <label class="lbl">Website Name</label>
+        <input class="inp" id="ad-site-name" value="{{ cfg.site_name }}" />
+        <label class="lbl">Logo Image URL</label>
+        <input class="inp" id="ad-logo-url" value="{{ cfg.logo_url }}" />
+        <label class="lbl">Theme</label>
+        <select class="sel" id="ad-theme-key">
+          {% for k, v in themes.items() %}
+          <option value="{{ k }}" {% if cfg.theme_key == k %}selected{% endif %}>{{ v.label }}</option>
+          {% endfor %}
+        </select>
+        <label class="lbl">UPI ID &amp; Payee Name</label>
+        <div class="grid-2">
+          <input class="inp" id="ad-upi-id" value="{{ cfg.upi_id }}" />
+          <input class="inp" id="ad-upi-name" value="{{ cfg.upi_payee_name }}" />
+        </div>
+        <label class="lbl">Min Deposit &amp; Min Withdrawal</label>
+        <div class="grid-2">
+          <input class="inp" type="number" id="ad-min-dep" value="{{ cfg.min_deposit }}" />
+          <input class="inp" type="number" id="ad-min-wd" value="{{ cfg.min_withdrawal }}" />
+        </div>
+        <label class="lbl">Telegram Support &amp; Gift Channel URLs</label>
+        <input class="inp" id="ad-tg-sup" value="{{ cfg.telegram_support_url }}" />
+        <input class="inp" id="ad-tg-gift" value="{{ cfg.gift_channel_url }}" />
+        <button type="button" class="btn btn-red" style="width:100%;" onclick="adminSaveAll()">Apply Changes Live</button>
+      </div>
+
+      <div class="card">
+        <h3 style="font-size:15px;font-weight:800;margin-bottom:10px;">Add Plan, Task &amp; Gift Code</h3>
+        <input class="inp" id="ad-p-title" placeholder="Plan Name" />
+        <input class="inp" id="ad-p-img" value="{{ img.normal_plan_1 }}" placeholder="Plan Image URL" />
+        <select class="sel" id="ad-p-cat"><option value="normal">Normal Product</option><option value="vip">VIP Product</option></select>
+        <div class="grid-2">
+          <input class="inp" type="number" id="ad-p-price" value="500" placeholder="Price" />
+          <input class="inp" type="number" id="ad-p-daily" value="200" placeholder="Per day income" />
+          <input class="inp" type="number" id="ad-p-total" value="600" placeholder="Total" />
+          <input class="inp" type="number" id="ad-p-days" value="3" placeholder="End day" />
+        </div>
+        <button type="button" class="btn btn-green" style="width:100%;margin-bottom:14px;" onclick="adminCreatePlan()">Add Plan</button>
+
+        <div class="grid-2">
+          <input class="inp" id="ad-g-code" placeholder="Gift Code" />
+          <input class="inp" type="number" id="ad-g-amt" value="50" placeholder="Amount ₹" />
+        </div>
+        <button type="button" class="btn btn-blue" style="width:100%;margin-bottom:14px;" onclick="adminCreateGift()">Generate Gift Code</button>
+
+        <input class="inp" id="ad-t-title" placeholder="New Task Title (e.g. Subscribe YouTube)" />
+        <div class="grid-2">
+          <input class="inp" id="ad-t-link" value="https://youtube.com" placeholder="Task URL" />
+          <input class="inp" type="number" id="ad-t-rew" value="25" placeholder="Reward ₹" />
+        </div>
+        <button type="button" class="btn btn-red" style="width:100%;" onclick="adminCreateTask()">Add Task</button>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card"><h3 style="font-size:14px;font-weight:800;margin-bottom:8px;">Task Submissions</h3><div id="ad-task-rows"></div></div>
+      <div class="card"><h3 style="font-size:14px;font-weight:800;margin-bottom:8px;">Withdrawal Requests</h3><div id="ad-wd-rows"></div></div>
+    </div>
+    <div class="card"><h3 style="font-size:14px;font-weight:800;margin-bottom:8px;">Registered Users</h3><div id="ad-user-rows"></div></div>
+  </div>
 
   <script>
-    const S = {
+    const APP = {
       user: {{ user | tojson | safe }},
       banners: {{ banners | tojson | safe }},
       plans: {{ plans | tojson | safe }},
@@ -722,111 +1334,149 @@ HTML = """<!DOCTYPE html>
       minDep: {{ cfg.min_deposit }},
       minWd: {{ cfg.min_withdrawal }},
       authMode: "register",
-      cat: "normal",
-      bIdx: 0
+      planCat: "normal",
+      slideIdx: 0
     };
 
-    function boot() {
-      renderCarousel();
+    function showClaimToast(msg) {
+      const el = document.getElementById("claim-toast");
+      document.getElementById("claim-toast-text").textContent = msg;
+      el.classList.add("show");
+      setTimeout(() => el.classList.remove("show"), 3200);
+    }
+
+    function init() {
+      renderSlider();
       renderPlans();
       renderTasks();
       setInterval(() => {
-        if (S.banners.length > 1) {
-          S.bIdx = (S.bIdx + 1) % S.banners.length;
-          renderCarousel();
+        if (APP.banners.length > 1) {
+          APP.slideIdx = (APP.slideIdx + 1) % APP.banners.length;
+          renderSlider();
         }
-      }, 3200);
+      }, 3400);
       setInterval(() => {
-        const el = document.getElementById("live-clock");
-        if (el) el.textContent = new Date().toTimeString().slice(0, 8);
+        const c = document.getElementById("inc-clock");
+        if (c) c.textContent = new Date().toTimeString().slice(0, 8);
       }, 1000);
-      if (S.user) {
-        enterApp(true);
+      if (APP.user) {
+        openMainShell(true);
       }
     }
 
-    function toggleAuth() {
-      S.authMode = S.authMode === "register" ? "login" : "register";
-      const isReg = S.authMode === "register";
-      document.getElementById("auth-sub").textContent = isReg ? "Register with mobile number" : "Login to your account";
-      document.getElementById("reg-extra").style.display = isReg ? "block" : "none";
-      document.getElementById("auth-btn").textContent = isReg ? "Register & Enter" : "Login & Enter";
-      document.getElementById("auth-switch").textContent = isReg ? "Already registered? Login" : "Need an account? Register";
+    function setAuthMode(mode) {
+      APP.authMode = mode;
+      const isReg = mode === "register";
+      document.getElementById("tab-reg-mode").classList.toggle("active", isReg);
+      document.getElementById("tab-log-mode").classList.toggle("active", !isReg);
+      document.getElementById("a-reg-fields").style.display = isReg ? "block" : "none";
+      document.getElementById("a-submit").textContent = isReg ? "Create Account" : "Sign In";
     }
 
     document.getElementById("auth-form").addEventListener("submit", async (e) => {
       e.preventDefault();
       const err = document.getElementById("auth-err");
       err.style.display = "none";
-      const url = S.authMode === "register" ? "/api/register" : "/api/login";
+      const url = APP.authMode === "register" ? "/api/register" : "/api/login";
       const res = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          mobile: document.getElementById("f-mobile").value,
-          password: document.getElementById("f-pass").value,
-          confirm_password: document.getElementById("f-cpass").value,
-          referral_code: document.getElementById("f-ref").value,
-          remember: document.getElementById("f-rem").checked
+          mobile: document.getElementById("a-mobile").value,
+          password: document.getElementById("a-pass").value,
+          confirm_password: document.getElementById("a-cpass").value,
+          referral_code: document.getElementById("a-ref").value,
+          remember: document.getElementById("a-rem").checked
         })
       });
       const data = await res.json();
-      if (!data.ok) { err.textContent = data.error; err.style.display = "block"; return; }
-      S.user = data.user;
-      enterApp(true);
+      if (!data.ok) {
+        err.textContent = data.error;
+        err.style.display = "block";
+        return;
+      }
+      APP.user = data.user;
+      openMainShell(true);
     });
 
-    function enterApp(showWelcomePopup) {
+    function openMainShell(showWelcome) {
       document.getElementById("auth-screen").style.display = "none";
-      document.getElementById("admin-panel").classList.remove("show");
+      document.getElementById("admin-panel").classList.remove("open");
       document.getElementById("main-shell").style.display = "block";
-      goPage("home");
-      syncUser();
-      if (showWelcomePopup) openModal("welcome-modal");
+      goTab("home");
+      syncUI();
+      if (showWelcome) {
+        document.getElementById("welcome-popup").classList.add("open");
+      }
     }
 
-    function goPage(name) {
+    function dismissWelcome() {
+      document.getElementById("welcome-popup").classList.remove("open");
+    }
+
+    function goTab(tabName) {
       document.querySelectorAll(".page").forEach((p) => p.classList.remove("active"));
-      document.getElementById("page-" + name).classList.add("active");
-      document.querySelectorAll(".bnav-btn").forEach((b) => b.classList.remove("active"));
-      const nb = document.getElementById("nav-" + name);
-      if (nb) nb.classList.add("active");
+      document.getElementById("page-" + tabName).classList.add("active");
+      document.querySelectorAll(".b-tab").forEach((b) => b.classList.remove("active"));
+      const activeNav = document.getElementById("tab-" + tabName);
+      if (activeNav) activeNav.classList.add("active");
     }
 
-    function renderCarousel() {
-      if (!S.banners.length) return;
-      const b = S.banners[S.bIdx % S.banners.length];
-      document.getElementById("carousel").innerHTML = `
+    function openSubpage(pageId) {
+      if (pageId === "page-recharge") {
+        setRechargeAmount(APP.minDep);
+        document.getElementById("qr-wait-card").style.display = "none";
+        document.getElementById("qr-ready-card").style.display = "none";
+      }
+      if (pageId === "page-withdraw" && APP.user) {
+        document.getElementById("pm-type").value = APP.user.pay_method || "upi";
+        document.getElementById("pm-upi-id").value = APP.user.upi_id || "";
+        document.getElementById("pm-upi-name").value = APP.user.upi_holder || "";
+        document.getElementById("pm-bank-name").value = APP.user.bank_holder || "";
+        document.getElementById("pm-bank-acc").value = APP.user.bank_account || "";
+        document.getElementById("pm-bank-ifsc").value = APP.user.bank_ifsc || "";
+        switchPayMethodInputs();
+      }
+      document.querySelectorAll(".page").forEach((p) => p.classList.remove("active"));
+      document.getElementById(pageId).classList.add("active");
+    }
+
+    function renderSlider() {
+      if (!APP.banners.length) return;
+      const b = APP.banners[APP.slideIdx % APP.banners.length];
+      document.getElementById("hero-slider").innerHTML = `
         <img src="${b.image_url}" onerror="this.src='{{ fallback }}'" alt="${b.title}" />
-        <div class="dots">${S.banners.map((_, i) => `<span class="dot ${i === S.bIdx ? 'active' : ''}" onclick="S.bIdx=${i};renderCarousel()"></span>`).join("")}</div>
+        <div class="slider-dots">
+          ${APP.banners.map((_, i) => `<span class="s-dot ${i === APP.slideIdx ? 'active' : ''}" onclick="APP.slideIdx=${i};renderSlider()"></span>`).join("")}
+        </div>
       `;
     }
 
-    function switchCat(cat) {
-      S.cat = cat;
-      document.getElementById("btn-normal").classList.toggle("active", cat === "normal");
-      document.getElementById("btn-vip").classList.toggle("active", cat === "vip");
+    function selectPlanCat(cat) {
+      APP.planCat = cat;
+      document.getElementById("seg-normal").classList.toggle("active", cat === "normal");
+      document.getElementById("seg-vip").classList.toggle("active", cat === "vip");
       renderPlans();
     }
 
     function renderPlans() {
-      const list = S.plans.filter((p) => p.category === S.cat);
-      document.getElementById("plans-container").innerHTML = list.map((p) => `
-        <div class="plan-card">
-          <div style="font-size:15px;font-weight:900;margin-bottom:8px;">${p.title}</div>
-          <div class="plan-row">
-            <div class="plan-img">
+      const items = APP.plans.filter((p) => p.category === APP.planCat);
+      document.getElementById("plans-list").innerHTML = items.map((p) => `
+        <div class="plan-item">
+          <div style="font-size:15px;font-weight:800;margin-bottom:9px;">${p.title}</div>
+          <div class="plan-grid">
+            <div class="plan-thumb">
               <img src="${p.image_url}" onerror="this.src='{{ fallback }}'" alt="${p.title}" />
-              <span class="plan-tag">${p.badge_limit}</span>
+              <span class="plan-limit">${p.badge_limit}</span>
             </div>
             <div>
-              <div class="p-line"><span>Price</span><b>₹${p.price}</b></div>
-              <div class="p-line"><span>Per day income</span><b>₹${p.daily_income}</b></div>
-              <div class="p-line"><span>Total</span><b>₹${p.total_income}</b></div>
-              <div class="p-line"><span>End day</span><span>${p.end_days} day</span></div>
+              <div class="metric-row"><span>Price</span><span>₹${p.price}</span></div>
+              <div class="metric-row"><span>Per day income</span><span>₹${p.daily_income}</span></div>
+              <div class="metric-row"><span>Total</span><span>₹${p.total_income}</span></div>
+              <div class="metric-row"><span>End day</span><span style="color:var(--text);">${p.end_days} day</span></div>
             </div>
           </div>
-          <button type="button" class="btn btn-red" style="width:100%;margin-top:10px;" onclick="buyPlan(${p.id})">Buy Now</button>
+          <button type="button" class="btn btn-red" style="width:100%;margin-top:11px;" onclick="buyPlan(${p.id})">Buy Now</button>
         </div>
       `).join("");
     }
@@ -835,30 +1485,30 @@ HTML = """<!DOCTYPE html>
       const res = await fetch("/api/buy-plan/" + id, { method: "POST" });
       const data = await res.json();
       if (!data.ok) return alert(data.error);
-      S.user = data.user;
-      syncUser();
-      alert("Plan purchased!");
+      APP.user = data.user;
+      syncUI();
+      showClaimToast("Plan activated & daily income credited!");
     }
 
     function renderTasks() {
-      document.getElementById("tasks-container").innerHTML = S.tasks.map((t) => {
-        const cl = S.user?.claims?.find((c) => c.task_id === t.id);
+      document.getElementById("tasks-list").innerHTML = APP.tasks.map((t) => {
+        const cl = APP.user?.claims?.find((c) => c.task_id === t.id);
         const st = cl ? cl.status : "Available";
         return `
           <div class="card">
-            <div style="display:flex;gap:10px;align-items:center;">
-              <img src="${t.image_url}" onerror="this.src='{{ fallback }}'" style="width:54px;height:54px;border-radius:12px;object-fit:cover;" />
+            <div style="display:flex;gap:11px;align-items:center;">
+              <img src="${t.image_url}" onerror="this.src='{{ fallback }}'" style="width:58px;height:58px;border-radius:14px;object-fit:cover;" />
               <div style="flex:1;">
                 <div style="font-size:14px;font-weight:800;">${t.title} <span style="color:var(--green);">+₹${t.reward_amount}</span></div>
-                <div style="font-size:12px;color:#666;">${t.description}</div>
-                <div style="font-size:11px;margin-top:2px;">Status: <b>${st}</b></div>
+                <div style="font-size:12px;color:var(--muted);">${t.description}</div>
+                <div style="font-size:11px;margin-top:3px;">Status: <b>${st}</b></div>
               </div>
             </div>
-            <div style="margin-top:8px;display:flex;gap:8px;">
-              <a class="btn btn-light" style="text-decoration:none;text-align:center;" href="${t.action_link}" target="_blank">Open Link</a>
+            <div style="margin-top:10px;display:flex;gap:8px;">
+              <a class="btn btn-soft" href="${t.action_link}" target="_blank">Open</a>
               <input class="inp" id="tproof-${t.id}" placeholder="Enter proof / handle / Gmail" style="margin:0;flex:1;" />
             </div>
-            <button type="button" class="btn btn-red" style="width:100%;margin-top:8px;" onclick="submitTask(${t.id})">Submit Task for Approval</button>
+            <button type="button" class="btn btn-red" style="width:100%;margin-top:9px;" onclick="submitTask(${t.id})">Submit Task</button>
           </div>
         `;
       }).join("");
@@ -873,44 +1523,53 @@ HTML = """<!DOCTYPE html>
       });
       const data = await res.json();
       if (!data.ok) return alert(data.error);
-      S.user = data.user;
-      syncUser();
-      alert("Task submitted for admin approval!");
+      APP.user = data.user;
+      syncUI();
+      showClaimToast("Task submitted for admin approval!");
     }
 
-    function openRecharge() {
-      setRecAmt(S.minDep);
-      document.getElementById("qr-box").style.display = "none";
-      document.getElementById("qr-loading").style.display = "none";
-      openModal("recharge-modal");
+    function setRechargeAmount(amt) {
+      document.getElementById("rec-amt-inp").value = amt;
     }
 
-    function setRecAmt(amt) {
-      document.getElementById("rec-amount").value = amt;
-      const intent = `upi://pay?pa=${encodeURIComponent(S.upiId)}&pn=${encodeURIComponent(S.upiName)}&am=${amt}&cu=INR`;
-      document.getElementById("upi-gpay-link").href = intent;
-      document.getElementById("upi-phonepe-link").href = intent;
-      document.getElementById("upi-paytm-link").href = intent;
-    }
-
-    function startQrGeneration() {
-      const amt = Number(document.getElementById("rec-amount").value);
-      if (amt < S.minDep) return alert("Minimum deposit amount is ₹" + S.minDep);
-      setRecAmt(amt);
-      document.getElementById("qr-box").style.display = "none";
-      document.getElementById("qr-loading").style.display = "block";
+    function launchUpiApp(appName, schemeKey) {
+      const amt = Number(document.getElementById("rec-amt-inp").value);
+      if (amt < APP.minDep) {
+        alert("Minimum deposit amount is ₹" + APP.minDep);
+        return;
+      }
+      const baseQuery = `pa=${encodeURIComponent(APP.upiId)}&pn=${encodeURIComponent(APP.upiName)}&am=${amt}&cu=INR`;
+      const deepLinks = {
+        phonepe: `phonepe://pay?${baseQuery}`,
+        gpay: `tez://upi/pay?${baseQuery}`,
+        paytm: `paytmmp://pay?${baseQuery}`,
+        bhim: `bhim://pay?${baseQuery}`,
+      };
+      const start = Date.now();
+      window.location.href = deepLinks[schemeKey] || `upi://pay?${baseQuery}`;
       setTimeout(() => {
-        const upiUrl = encodeURIComponent(`upi://pay?pa=${S.upiId}&pn=${S.upiName}&am=${amt}&cu=INR`);
-        document.getElementById("qr-img").src = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${upiUrl}`;
-        document.getElementById("qr-loading").style.display = "none";
-        document.getElementById("qr-box").style.display = "block";
-      }, 900);
+        if (!document.hidden && Date.now() - start < 2200) {
+          alert(`${appName} app not found — try another method or pay via QR code.`);
+        }
+      }, 1300);
     }
 
-    async function submitRechargeUtr() {
-      const amt = Number(document.getElementById("rec-amount").value);
-      const utr = document.getElementById("rec-utr").value.trim();
-      if (!utr) return alert("Please enter UTR number.");
+    function generateQrStep() {
+      const amt = Number(document.getElementById("rec-amt-inp").value);
+      if (amt < APP.minDep) return alert("Minimum deposit amount is ₹" + APP.minDep);
+      document.getElementById("qr-ready-card").style.display = "none";
+      document.getElementById("qr-wait-card").style.display = "block";
+      setTimeout(() => {
+        const upiPayload = encodeURIComponent(`upi://pay?pa=${APP.upiId}&pn=${APP.upiName}&am=${amt}&cu=INR`);
+        document.getElementById("qr-code-image").src = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${upiPayload}`;
+        document.getElementById("qr-wait-card").style.display = "none";
+        document.getElementById("qr-ready-card").style.display = "block";
+      }, 950);
+    }
+
+    async function submitPaymentUtr() {
+      const amt = Number(document.getElementById("rec-amt-inp").value);
+      const utr = document.getElementById("rec-utr-inp").value.trim();
       const res = await fetch("/api/recharge-utr", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -918,50 +1577,39 @@ HTML = """<!DOCTYPE html>
       });
       const data = await res.json();
       if (!data.ok) return alert(data.error);
-      S.user = data.user;
-      closeModal("recharge-modal");
-      syncUser();
-      alert("Recharge successfully added!");
+      APP.user = data.user;
+      syncUI();
+      showClaimToast(`₹${amt} recharge successfully added!`);
+      goTab("profile");
     }
 
-    function openWithdraw() {
-      if (S.user) {
-        document.getElementById("wd-upi-id").value = S.user.upi_id || "";
-        document.getElementById("wd-upi-name").value = S.user.upi_holder || "";
-        document.getElementById("wd-bank-holder").value = S.user.bank_holder || "";
-        document.getElementById("wd-bank-acc").value = S.user.bank_account || "";
-        document.getElementById("wd-bank-ifsc").value = S.user.bank_ifsc || "";
-      }
-      openModal("withdraw-modal");
+    function switchPayMethodInputs() {
+      const m = document.getElementById("pm-type").value;
+      document.getElementById("pm-upi-box").style.display = m === "upi" ? "block" : "none";
+      document.getElementById("pm-bank-box").style.display = m === "bank" ? "block" : "none";
     }
 
-    function togglePayFields() {
-      const t = document.getElementById("wd-method-type").value;
-      document.getElementById("upi-fields").style.display = t === "upi" ? "block" : "none";
-      document.getElementById("bank-fields").style.display = t === "bank" ? "block" : "none";
-    }
-
-    async function savePaymentMethod() {
+    async function saveWithdrawMethod() {
       const res = await fetch("/api/payment-method", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          pay_method: document.getElementById("wd-method-type").value,
-          upi_id: document.getElementById("wd-upi-id").value,
-          upi_holder: document.getElementById("wd-upi-name").value,
-          bank_holder: document.getElementById("wd-bank-holder").value,
-          bank_account: document.getElementById("wd-bank-acc").value,
-          bank_ifsc: document.getElementById("wd-bank-ifsc").value
+          pay_method: document.getElementById("pm-type").value,
+          upi_id: document.getElementById("pm-upi-id").value,
+          upi_holder: document.getElementById("pm-upi-name").value,
+          bank_holder: document.getElementById("pm-bank-name").value,
+          bank_account: document.getElementById("pm-bank-acc").value,
+          bank_ifsc: document.getElementById("pm-bank-ifsc").value
         })
       });
       const data = await res.json();
       if (!data.ok) return alert(data.error);
-      S.user = data.user;
-      alert("Payment method saved!");
+      APP.user = data.user;
+      showClaimToast("Payment method saved!");
     }
 
-    async function submitWithdraw() {
-      const amt = Number(document.getElementById("wd-amount").value);
+    async function confirmWithdraw() {
+      const amt = Number(document.getElementById("wd-amt-inp").value);
       const res = await fetch("/api/withdraw", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -969,23 +1617,23 @@ HTML = """<!DOCTYPE html>
       });
       const data = await res.json();
       if (!data.ok) return alert(data.error);
-      S.user = data.user;
-      closeModal("withdraw-modal");
-      syncUser();
-      alert("Withdrawal submitted!");
+      APP.user = data.user;
+      syncUI();
+      showClaimToast("Withdrawal submitted to admin!");
+      goTab("profile");
     }
 
-    async function claimDailyBonus() {
+    async function doDailyClaim() {
       const res = await fetch("/api/daily-bonus", { method: "POST" });
       const data = await res.json();
       if (!data.ok) return alert(data.error);
-      S.user = data.user;
-      syncUser();
-      alert("Daily bonus claimed!");
+      APP.user = data.user;
+      syncUI();
+      showClaimToast(`₹${data.claimed_amount} claimed!`);
     }
 
-    async function claimGiftCode() {
-      const code = document.getElementById("gift-code-inp").value;
+    async function doGiftClaim() {
+      const code = document.getElementById("gift-code-field").value;
       const res = await fetch("/api/gift-claim", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -993,71 +1641,78 @@ HTML = """<!DOCTYPE html>
       });
       const data = await res.json();
       if (!data.ok) return alert(data.error);
-      S.user = data.user;
-      syncUser();
-      alert("Gift code redeemed!");
+      APP.user = data.user;
+      syncUI();
+      showClaimToast(`₹${data.claimed_amount} gift claimed!`);
     }
 
-    async function saveSettings() {
+    async function saveAccountSettings() {
       const res = await fetch("/api/settings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          username: document.getElementById("st-name").value,
-          password: document.getElementById("st-pass").value
+          username: document.getElementById("cfg-username").value,
+          password: document.getElementById("cfg-password").value
         })
       });
       const data = await res.json();
       if (!data.ok) return alert(data.error);
-      S.user = data.user;
-      closeModal("settings-modal");
-      syncUser();
-      alert("Profile updated!");
+      APP.user = data.user;
+      syncUI();
+      showClaimToast("Profile updated!");
+      goTab("profile");
     }
 
-    async function loginAdmin() {
+    function openAdminScreen() {
+      document.getElementById("admin-auth-popup").classList.add("open");
+    }
+    function closePopup(id) {
+      document.getElementById(id).classList.remove("open");
+    }
+
+    async function submitAdminLogin() {
       const res = await fetch("/api/admin/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          admin_id: document.getElementById("adm-id").value,
-          admin_pass: document.getElementById("adm-pass").value
+          admin_id: document.getElementById("adm-login-id").value,
+          admin_pass: document.getElementById("adm-login-pw").value
         })
       });
       const data = await res.json();
       if (!data.ok) return alert(data.error);
-      closeModal("admin-login-modal");
+      closePopup("admin-auth-popup");
       document.getElementById("auth-screen").style.display = "none";
       document.getElementById("main-shell").style.display = "none";
-      document.getElementById("admin-panel").classList.add("show");
-      loadAdminData();
+      document.getElementById("admin-panel").classList.add("open");
+      loadAdminPanel();
     }
 
-    async function loadAdminData() {
+    async function loadAdminPanel() {
       const res = await fetch("/api/admin/overview");
       const d = await res.json();
-      document.getElementById("ad-tasks").innerHTML = d.task_claims.map((c) => `
-        <div class="list-item">
+      document.getElementById("ad-task-rows").innerHTML = d.task_claims.map((c) => `
+        <div class="row-line">
           <div><b>${c.user_mobile}</b> · Task #${c.task_id} · <i>${c.proof}</i> (${c.status})</div>
-          <div>
-            <button type="button" class="btn btn-green" style="padding:5px 10px;" onclick="decideTask(${c.id},'Approved')">Approve</button>
-            <button type="button" class="btn btn-red" style="padding:5px 10px;" onclick="decideTask(${c.id},'Rejected')">Reject</button>
+          <div style="display:flex;gap:5px;">
+            <button type="button" class="btn btn-green" style="padding:6px 10px;" onclick="decideTask(${c.id},'Approved')">Approve</button>
+            <button type="button" class="btn btn-red" style="padding:6px 10px;" onclick="decideTask(${c.id},'Rejected')">Reject</button>
           </div>
         </div>
-      `).join("") || "No task claims.";
+      `).join("") || "No task submissions.";
 
-      document.getElementById("ad-withdraws").innerHTML = d.withdrawals.map((w) => `
-        <div class="list-item">
+      document.getElementById("ad-wd-rows").innerHTML = d.withdrawals.map((w) => `
+        <div class="row-line">
           <div><b>₹${w.amount}</b> · ${w.method} (${w.status})</div>
-          <div>
-            <button type="button" class="btn btn-green" style="padding:5px 10px;" onclick="decideWithdraw(${w.id},'Approved')">Approve</button>
-            <button type="button" class="btn btn-red" style="padding:5px 10px;" onclick="decideWithdraw(${w.id},'Rejected')">Reject</button>
+          <div style="display:flex;gap:5px;">
+            <button type="button" class="btn btn-green" style="padding:6px 10px;" onclick="decideWd(${w.id},'Approved')">Approve</button>
+            <button type="button" class="btn btn-red" style="padding:6px 10px;" onclick="decideWd(${w.id},'Rejected')">Reject</button>
           </div>
         </div>
-      `).join("") || "No withdrawals.";
+      `).join("") || "No withdrawal requests.";
 
-      document.getElementById("ad-users").innerHTML = d.users.map((u) =>
-        `<div class="list-item"><div><b>${u.username}</b> (${u.mobile}) · Fund ₹${u.available_fund} · Income ₹${u.income_balance}</div></div>`
+      document.getElementById("ad-user-rows").innerHTML = d.users.map((u) =>
+        `<div class="row-line"><div><b>${u.username}</b> (${u.mobile})</div><div>Fund <b>₹${u.available_fund}</b> · Income <b>₹${u.income_balance}</b></div></div>`
       ).join("");
     }
 
@@ -1067,123 +1722,151 @@ HTML = """<!DOCTYPE html>
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status })
       });
-      loadAdminData();
+      loadAdminPanel();
     }
 
-    async function decideWithdraw(id, status) {
+    async function decideWd(id, status) {
       await fetch(`/api/admin/withdraw/${id}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status })
       });
-      loadAdminData();
+      loadAdminPanel();
     }
 
-    async function adminSaveConfig() {
+    async function adminSaveAll() {
       await fetch("/api/admin/config", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          site_name: document.getElementById("ad-site").value,
-          logo_url: document.getElementById("ad-logo").value,
-          theme_key: document.getElementById("ad-theme").value,
-          upi_id: document.getElementById("ad-upi").value,
+          site_name: document.getElementById("ad-site-name").value,
+          logo_url: document.getElementById("ad-logo-url").value,
+          theme_key: document.getElementById("ad-theme-key").value,
+          upi_id: document.getElementById("ad-upi-id").value,
           upi_payee_name: document.getElementById("ad-upi-name").value,
-          min_deposit: Number(document.getElementById("ad-mindep").value),
-          min_withdrawal: Number(document.getElementById("ad-minwd").value),
-          telegram_support_url: document.getElementById("ad-tg").value,
-          gift_channel_url: document.getElementById("ad-gift-tg").value
+          min_deposit: Number(document.getElementById("ad-min-dep").value),
+          min_withdrawal: Number(document.getElementById("ad-min-wd").value),
+          telegram_support_url: document.getElementById("ad-tg-sup").value,
+          gift_channel_url: document.getElementById("ad-tg-gift").value
         })
       });
       window.location.reload();
     }
 
-    async function adminAddPlan() {
+    async function adminCreatePlan() {
       await fetch("/api/admin/plan", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          title: document.getElementById("ad-ptitle").value || "New Plan",
-          image_url: document.getElementById("ad-pimg").value,
-          category: document.getElementById("ad-pcat").value,
-          price: Number(document.getElementById("ad-pprice").value),
-          daily_income: Number(document.getElementById("ad-pdaily").value),
-          total_income: Number(document.getElementById("ad-ptotal").value),
-          end_days: Number(document.getElementById("ad-pdays").value)
+          title: document.getElementById("ad-p-title").value || "New Plan",
+          image_url: document.getElementById("ad-p-img").value,
+          category: document.getElementById("ad-p-cat").value,
+          price: Number(document.getElementById("ad-p-price").value),
+          daily_income: Number(document.getElementById("ad-p-daily").value),
+          total_income: Number(document.getElementById("ad-p-total").value),
+          end_days: Number(document.getElementById("ad-p-days").value)
         })
       });
       window.location.reload();
     }
 
-    async function adminAddGift() {
+    async function adminCreateGift() {
       await fetch("/api/admin/gift", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          code: document.getElementById("ad-gcode").value,
-          amount: Number(document.getElementById("ad-gamt").value)
+          code: document.getElementById("ad-g-code").value,
+          amount: Number(document.getElementById("ad-g-amt").value)
         })
       });
-      alert("Gift code created!");
+      showClaimToast("Gift code created!");
     }
 
-    function exitAdmin() {
-      document.getElementById("admin-panel").classList.remove("show");
+    async function adminCreateTask() {
+      await fetch("/api/admin/task", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: document.getElementById("ad-t-title").value || "New Task",
+          action_link: document.getElementById("ad-t-link").value,
+          reward_amount: Number(document.getElementById("ad-t-rew").value)
+        })
+      });
+      window.location.reload();
+    }
+
+    function closeAdminPanel() {
+      document.getElementById("admin-panel").classList.remove("open");
       document.getElementById("auth-screen").style.display = "flex";
     }
 
-    function copyRef(withUrl) {
-      if (!S.user) return;
-      const val = withUrl ? `${window.location.origin}?ref=${S.user.referral_code}` : S.user.referral_code;
+    function copyInvite(withLink) {
+      if (!APP.user) return;
+      const val = withLink ? `${window.location.origin}?ref=${APP.user.referral_code}` : APP.user.referral_code;
       navigator.clipboard?.writeText(val);
-      alert("Copied: " + val);
+      showClaimToast("Copied: " + val);
     }
 
-    async function logoutUser() {
+    async function logoutNow() {
       await fetch("/api/logout", { method: "POST" });
       window.location.reload();
     }
 
-    function openModal(id) { document.getElementById(id).classList.add("show"); }
-    function closeModal(id) { document.getElementById(id).classList.remove("show"); }
-
-    function syncUser() {
-      const u = S.user;
+    function syncUI() {
+      const u = APP.user;
       if (!u) return;
       renderTasks();
-      document.getElementById("inc-val").textContent = "₹" + u.income_balance;
-      document.getElementById("inv-val").textContent = "₹" + u.total_invested;
-      document.getElementById("orders-list").innerHTML = u.orders.length ? u.orders.map((o) =>
-        `<div class="list-item"><div><b>${o.plan_title}</b> (${o.status})<br><span style="color:#666;">Daily ₹${o.daily_income} · Total ₹${o.total_income} · ${o.end_days}d · ${o.bought_at}</span></div><b>₹${o.price}</b></div>`
-      ).join("") : `<div style="text-align:center;padding:12px;font-size:12px;color:#666;">No plans purchased yet.</div>`;
 
-      document.getElementById("task-done-val").textContent = u.approved_tasks_count;
-      document.getElementById("task-earn-val").textContent = "₹" + u.approved_task_earnings;
+      document.getElementById("inc-total").textContent = "₹" + u.income_balance;
+      document.getElementById("inc-invest").textContent = "₹" + u.total_invested;
+      document.getElementById("inc-orders").innerHTML = u.orders.length ? u.orders.map((o) => `
+        <div class="row-line">
+          <div style="display:flex;gap:10px;align-items:center;">
+            <img src="${o.plan_image}" onerror="this.src='{{ fallback }}'" style="width:44px;height:44px;border-radius:10px;object-fit:cover;" />
+            <div><b>${o.plan_title}</b> (${o.status})<br><span style="color:var(--muted);">Daily ₹${o.daily_income} · Total ₹${o.total_income} · ${o.end_days}d · ${o.bought_at}</span></div>
+          </div>
+          <b>₹${o.price}</b>
+        </div>
+      `).join("") : `<div style="text-align:center;padding:12px;color:var(--muted);font-size:12px;">No plans purchased yet.</div>`;
 
-      document.getElementById("ref-count-big").textContent = u.refer_count;
-      document.getElementById("ref-stat-users").textContent = u.refer_count;
-      document.getElementById("ref-code-show").textContent = u.referral_code;
-      document.getElementById("ref-link-show").textContent = `${window.location.origin}?ref=${u.referral_code}`;
-      document.getElementById("ref-members-list").innerHTML = u.referrals.length ? u.referrals.map((r) =>
-        `<div class="list-item"><span>${r.username} (UID ${r.uid})</span><span>${r.mobile}</span></div>`
-      ).join("") : `<div style="font-size:12px;color:#666;">No referrals yet.</div>`;
+      document.getElementById("t-done").textContent = u.approved_tasks_count;
+      document.getElementById("t-earn").textContent = "₹" + u.approved_task_earnings;
+
+      document.getElementById("r-total-big").textContent = u.refer_count;
+      document.getElementById("r-stat-cnt").textContent = u.refer_count;
+      document.getElementById("r-code").textContent = u.referral_code;
+      document.getElementById("r-url").textContent = `${window.location.origin}?ref=${u.referral_code}`;
+      document.getElementById("r-list").innerHTML = u.referrals.length ? u.referrals.map((r) =>
+        `<div class="row-line"><span>${r.username} (UID ${r.uid})</span><span>${r.mobile}</span></div>`
+      ).join("") : `<div style="font-size:12px;color:var(--muted);">No referrals yet.</div>`;
 
       document.getElementById("p-avatar").src = u.avatar_url;
       document.getElementById("p-name").textContent = u.username;
       document.getElementById("p-uid").textContent = `UID: ${u.uid} · ${u.masked_mobile}`;
-      document.getElementById("p-vip").textContent = u.vip_level;
       document.getElementById("p-fund").textContent = "₹" + u.available_fund;
       document.getElementById("p-inc").textContent = "₹" + u.income_balance;
-      document.getElementById("wd-big-inc").textContent = "₹" + u.income_balance;
-      document.getElementById("rec-big-bal").textContent = "₹" + (u.available_fund + u.recharge_balance);
+      document.getElementById("rec-page-bal").textContent = "₹" + u.available_fund;
+      document.getElementById("wd-page-inc").textContent = "₹" + u.income_balance;
+      document.getElementById("cfg-username").value = u.username;
 
-      document.getElementById("rec-hist-list").innerHTML = u.recharges.map((r) => `<div class="list-item"><span>₹${r.amount} · UTR ${r.utr}</span><span>${r.status}</span></div>`).join("") || "No recharges yet.";
-      document.getElementById("wd-hist-list").innerHTML = u.withdrawals.map((w) => `<div class="list-item"><span>₹${w.amount} · ${w.method}</span><span>${w.status}</span></div>`).join("") || "No withdrawals yet.";
-      document.getElementById("bonus-history").innerHTML = u.bonuses.map((b) => `<div>+₹${b.amount} on ${b.at}</div>`).join("") || "No bonus claims yet.";
-      document.getElementById("gift-history").innerHTML = u.gifts.map((g) => `<div>${g.code}: +₹${g.amount} (${g.at})</div>`).join("") || "No gift codes redeemed yet.";
+      document.getElementById("rec-history-box").innerHTML = u.recharges.map((r) =>
+        `<div class="row-line"><div><b>₹${r.amount}</b> · UTR: ${r.utr}<br><span style="color:var(--muted);">${r.at}</span></div><span style="color:var(--green);font-weight:800;">${r.status}</span></div>`
+      ).join("") || `<div style="font-size:12px;color:var(--muted);">No recharge history yet.</div>`;
+
+      document.getElementById("wd-history-box").innerHTML = u.withdrawals.map((w) =>
+        `<div class="row-line"><div><b>₹${w.amount}</b> · ${w.method}<br><span style="color:var(--muted);">${w.at}</span></div><b>${w.status}</b></div>`
+      ).join("") || `<div style="font-size:12px;color:var(--muted);">No withdrawal history yet.</div>`;
+
+      document.getElementById("bonus-log-list").innerHTML = u.bonuses.map((b) =>
+        `<div class="row-line"><span style="color:var(--green);font-weight:800;">+₹${b.amount}</span><span>${b.at}</span></div>`
+      ).join("") || `<div style="font-size:12px;color:var(--muted);">No daily claims yet.</div>`;
+
+      document.getElementById("gift-log-list").innerHTML = u.gifts.map((g) =>
+        `<div class="row-line"><span><b>${g.code}</b> (+₹${g.amount})</span><span>${g.at}</span></div>`
+      ).join("") || `<div style="font-size:12px;color:var(--muted);">No gift codes claimed yet.</div>`;
     }
 
-    boot();
+    init();
   </script>
 </body>
 </html>
@@ -1246,13 +1929,13 @@ def api_register():
     ref = (str(d.get("referral_code") or "")).strip().upper() or None
 
     if len(mobile) < 10:
-        return jsonify({"ok": False, "error": "Enter a valid mobile number."}), 400
+        return jsonify({"ok": False, "error": "Enter a valid 10-digit mobile number."}), 400
     if len(pw) < 8 or not re.search(r"\d", pw):
         return jsonify({"ok": False, "error": "Password must be at least 8 characters and include at least 1 number."}), 400
     if pw != cpw:
-        return jsonify({"ok": False, "error": "Password and confirm password must match."}), 400
+        return jsonify({"ok": False, "error": "Passwords do not match."}), 400
     if User.query.filter_by(mobile=mobile).first():
-        return jsonify({"ok": False, "error": "This mobile number is already registered (1 account per number)."}), 409
+        return jsonify({"ok": False, "error": "An account with this mobile number already exists."}), 409
 
     uid = str(random.randint(100000, 999999))
     while User.query.filter_by(uid=uid).first():
@@ -1260,10 +1943,10 @@ def api_register():
 
     u = User(
         uid=uid,
-        username=f"User{random.randint(1000, 9999)}",
+        username=f"Member{random.randint(1000, 9999)}",
         mobile=mobile,
         password_hash=generate_password_hash(pw),
-        referral_code=f"CV{uid}",
+        referral_code=f"CA{uid}",
         invited_by=ref,
     )
     db.session.add(u)
@@ -1293,7 +1976,7 @@ def api_login():
     if not u or not check_password_hash(u.password_hash, pw):
         return jsonify({"ok": False, "error": "Invalid mobile number or password."}), 401
     if u.is_blocked:
-        return jsonify({"ok": False, "error": "Account is suspended."}), 403
+        return jsonify({"ok": False, "error": "Account suspended."}), 403
     session["user_id"] = u.id
     session.permanent = bool(d.get("remember", True))
     return jsonify({"ok": True, "user": serialize_user(u)})
@@ -1313,7 +1996,7 @@ def api_buy_plan(pid):
     p = Plan.query.get_or_404(pid)
     spendable = u.recharge_balance + u.available_fund
     if spendable < p.price:
-        return jsonify({"ok": False, "error": "Insufficient balance. Recharge first."}), 400
+        return jsonify({"ok": False, "error": "Insufficient balance. Please recharge first."}), 400
 
     if u.recharge_balance >= p.price:
         u.recharge_balance -= p.price
@@ -1359,7 +2042,7 @@ def api_task_claim(tid):
     d = request.get_json(silent=True) or {}
     proof = (str(d.get("proof") or "")).strip()
     if not proof:
-        return jsonify({"ok": False, "error": "Please enter proof details."}), 400
+        return jsonify({"ok": False, "error": "Please enter task proof."}), 400
     db.session.add(TaskClaim(user_id=u.id, task_id=tid, proof=proof, status="Pending"))
     db.session.commit()
     return jsonify({"ok": True, "user": serialize_user(u)})
@@ -1377,11 +2060,11 @@ def api_recharge_utr():
     if amt < cfg.min_deposit:
         return jsonify({"ok": False, "error": f"Minimum deposit is ₹{cfg.min_deposit}."}), 400
     if len(utr) < 6:
-        return jsonify({"ok": False, "error": "Enter a valid UTR reference."}), 400
+        return jsonify({"ok": False, "error": "Please enter a valid UTR number."}), 400
 
     u.recharge_balance += amt
     u.available_fund += amt
-    db.session.add(RechargeOrder(user_id=u.id, amount=amt, method="UPI QR", utr=utr, status="Approved"))
+    db.session.add(RechargeOrder(user_id=u.id, amount=amt, method="UPI / QR", utr=utr, status="Approved"))
     db.session.commit()
     return jsonify({"ok": True, "user": serialize_user(u)})
 
@@ -1414,11 +2097,12 @@ def api_withdraw():
         return jsonify({"ok": False, "error": f"Minimum withdrawal is ₹{cfg.min_withdrawal}."}), 400
     if u.income_balance < amt:
         return jsonify({"ok": False, "error": "Insufficient income balance."}), 400
+    if u.pay_method == "upi" and not u.upi_id:
+        return jsonify({"ok": False, "error": "Save your UPI ID first."}), 400
+    if u.pay_method == "bank" and (not u.bank_account or not u.bank_ifsc):
+        return jsonify({"ok": False, "error": "Save Bank Account and IFSC first."}), 400
 
-    summary = f"UPI: {u.upi_id} ({u.upi_holder})" if u.pay_method == "upi" else f"Bank: {u.bank_account} / {u.bank_ifsc}"
-    if (u.pay_method == "upi" and not u.upi_id) or (u.pay_method == "bank" and (not u.bank_account or not u.bank_ifsc)):
-        return jsonify({"ok": False, "error": "Save UPI or Bank details first."}), 400
-
+    summary = f"UPI: {u.upi_id} ({u.upi_holder})" if u.pay_method == "upi" else f"Bank: {u.bank_account} ({u.bank_ifsc})"
     u.income_balance -= amt
     u.available_fund = max(0, u.available_fund - amt)
     db.session.add(WithdrawOrder(user_id=u.id, amount=amt, payout_summary=summary, status="Pending"))
@@ -1434,13 +2118,13 @@ def api_daily_bonus():
         return jsonify({"ok": False, "error": "Login required."}), 401
     today = datetime.utcnow().strftime("%Y-%m-%d")
     if u.last_bonus_date == today:
-        return jsonify({"ok": False, "error": "Already claimed today's bonus."}), 400
+        return jsonify({"ok": False, "error": "Today's bonus is already claimed."}), 400
     u.last_bonus_date = today
     u.income_balance += cfg.daily_bonus_amount
     u.available_fund += cfg.daily_bonus_amount
     db.session.add(BonusLog(user_id=u.id, amount=cfg.daily_bonus_amount))
     db.session.commit()
-    return jsonify({"ok": True, "user": serialize_user(u)})
+    return jsonify({"ok": True, "claimed_amount": cfg.daily_bonus_amount, "user": serialize_user(u)})
 
 
 @app.post("/api/gift-claim")
@@ -1454,13 +2138,13 @@ def api_gift_claim():
     if not gc or gc.used_users >= gc.max_users:
         return jsonify({"ok": False, "error": "Invalid or expired gift code."}), 400
     if GiftClaim.query.filter_by(user_id=u.id, gift_id=gc.id).first():
-        return jsonify({"ok": False, "error": "You already claimed this gift code."}), 400
+        return jsonify({"ok": False, "error": "Gift code already claimed."}), 400
     gc.used_users += 1
     u.income_balance += gc.amount
     u.available_fund += gc.amount
     db.session.add(GiftClaim(user_id=u.id, gift_id=gc.id, code=gc.code, amount=gc.amount))
     db.session.commit()
-    return jsonify({"ok": True, "user": serialize_user(u)})
+    return jsonify({"ok": True, "claimed_amount": gc.amount, "user": serialize_user(u)})
 
 
 @app.post("/api/settings")
@@ -1474,7 +2158,7 @@ def api_settings():
     if d.get("password"):
         pw = str(d["password"])
         if len(pw) < 8 or not re.search(r"\d", pw):
-            return jsonify({"ok": False, "error": "Password must be at least 8 chars + 1 number."}), 400
+            return jsonify({"ok": False, "error": "Password must be at least 8 characters and include 1 number."}), 400
         u.password_hash = generate_password_hash(pw)
     db.session.commit()
     return jsonify({"ok": True, "user": serialize_user(u)})
@@ -1486,7 +2170,7 @@ def api_admin_login():
     if str(d.get("admin_id") or "").strip() == "7987546" and str(d.get("admin_pass") or "") == "arush300":
         session["admin_auth"] = True
         return jsonify({"ok": True})
-    return jsonify({"ok": False, "error": "Invalid admin credentials."}), 401
+    return jsonify({"ok": False, "error": "Invalid Admin ID or Password."}), 401
 
 
 @app.get("/api/admin/overview")
@@ -1578,7 +2262,7 @@ def api_admin_plan():
             category=cat,
             badge_limit="VIP" if cat == "vip" else "Limit 0/10",
             title=(str(d.get("title") or "New Plan")).strip(),
-            image_url=(str(d.get("image_url") or IMG["normal_plan"])).strip(),
+            image_url=(str(d.get("image_url") or IMG["normal_plan_1"])).strip(),
             price=int(d.get("price") or 500),
             daily_income=int(d.get("daily_income") or 200),
             total_income=int(d.get("total_income") or 600),
@@ -1599,6 +2283,24 @@ def api_admin_gift():
     if code:
         db.session.add(GiftCode(code=code, amount=amt, max_users=100))
         db.session.commit()
+    return jsonify({"ok": True})
+
+
+@app.post("/api/admin/task")
+def api_admin_task():
+    if not is_admin_logged():
+        return jsonify({"ok": False}), 403
+    d = request.get_json(silent=True) or {}
+    db.session.add(
+        Task(
+            title=(str(d.get("title") or "New Task")).strip(),
+            description="Complete the task and submit your verification proof.",
+            action_link=(str(d.get("action_link") or "https://t.me")).strip(),
+            image_url=IMG["normal_plan_1"],
+            reward_amount=int(d.get("reward_amount") or 25),
+        )
+    )
+    db.session.commit()
     return jsonify({"ok": True})
 
 
