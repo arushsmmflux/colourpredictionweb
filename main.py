@@ -82,10 +82,18 @@ ACTIVITY_PACK_NAMES = [
 ]
 
 app = Flask(__name__)
+
 app.config["SECRET_KEY"] = APP_SETTINGS["SECRET_KEY"]
+
 app.config["SQLALCHEMY_DATABASE_URI"] = APP_SETTINGS["DATABASE_URL"]
+
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
+
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=30)
+
+app.instance_path = "/tmp/instance"
+
+os.makedirs(app.instance_path, exist_ok=True)
 
 db = SQLAlchemy(app)
 
