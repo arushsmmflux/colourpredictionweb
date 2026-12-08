@@ -1,360 +1,326 @@
-import os
-import re
 import json
+import os
 import random
+import re
+import time
+from collections import defaultdict
 from datetime import datetime, timedelta
-from flask import Flask, render_template_string, request, jsonify, session
+
+from flask import Flask, jsonify, render_template_string, request, session
 from flask_sqlalchemy import SQLAlchemy
-from werkzeug.security import generate_password_hash, check_password_hash
+from werkzeug.security import check_password_hash, generate_password_hash
 
 app = Flask(__name__)
-app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "crimson_atelier_kitkat_2026")
+app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "change-this-secret-in-production-984321")
+app.config["SQLALCHEMY_DATABASE_URI"] = os.environ.get("DATABASE_URL", "sqlite:///kitkat_rewards.db")
+app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=30)
 
-if os.environ.get("VERCEL"):
-    app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:////tmp/crimson_atelier_kitkat.db"
-else:
-    app.config["SQLALCHEMY_DATABASE_URI"] = os.environ.get("DATABASE_URL", "sqlite:///crimson_atelier_kitkat.db")
-
-app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 db = SQLAlchemy(app)
 
-# =====================================================================
-# EDITABLE IMAGE URL PLACEHOLDERS (REPLACE WITH YOUR HOSTED IMAGE URLS)
-# =====================================================================
-IMG = {
-    "logo": "https://images.unsplash.com/photo-1606312619070-d48b4c652a52?auto=format&fit=crop&w=320&q=80",
-    "auth_bg": "https://images.unsplash.com/photo-1549007994-cb92caebd54b?auto=format&fit=crop&w=1200&q=80",
-    "banner_1": "https://images.unsplash.com/photo-1606312619070-d48b4c652a52?auto=format&fit=crop&w=1000&q=80",
-    "banner_2": "https://images.unsplash.com/photo-1511381939415-e44015466834?auto=format&fit=crop&w=1000&q=80",
-    "banner_3": "https://images.unsplash.com/photo-1578985545062-69928b1d9587?auto=format&fit=crop&w=1000&q=80",
-    "banner_4": "https://images.unsplash.com/photo-1481391319762-47dff72954d9?auto=format&fit=crop&w=1000&q=80",
-    "bonus_banner": "https://images.unsplash.com/photo-1513885535751-8b9238bd345a?auto=format&fit=crop&w=1000&q=80",
-    "normal_plan_1": "https://images.unsplash.com/photo-1587241321921-91a834d6d191?auto=format&fit=crop&w=600&q=80",
-    "normal_plan_2": "https://images.unsplash.com/photo-1558961363-fa8fdf82db35?auto=format&fit=crop&w=600&q=80",
-    "normal_plan_3": "https://images.unsplash.com/photo-1563729784474-d77dbb933a9e?auto=format&fit=crop&w=600&q=80",
-    "normal_plan_4": "https://images.unsplash.com/photo-1511381939415-e44015466834?auto=format&fit=crop&w=600&q=80",
-    "normal_plan_5": "https://images.unsplash.com/photo-1606312619070-d48b4c652a52?auto=format&fit=crop&w=600&q=80",
-    "vip_plan_1": "https://images.unsplash.com/photo-1549007994-cb92caebd54b?auto=format&fit=crop&w=600&q=80",
-    "vip_plan_2": "https://images.unsplash.com/photo-1578985545062-69928b1d9587?auto=format&fit=crop&w=600&q=80",
-    "vip_plan_3": "https://images.unsplash.com/photo-1481391319762-47dff72954d9?auto=format&fit=crop&w=600&q=80",
-    "vip_plan_4": "https://images.unsplash.com/photo-1551024601-bec78aea704b?auto=format&fit=crop&w=600&q=80",
-    "vip_plan_5": "https://images.unsplash.com/photo-1514517220017-88ce22ba362d?auto=format&fit=crop&w=600&q=80",
-    "avatar": "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=240&q=80",
-    "fallback": "https://images.unsplash.com/photo-1606312619070-d48b4c652a52?auto=format&fit=crop&w=600&q=80",
-}
+RESET_ATTEMPTS = defaultdict(list)
+RESET_WINDOW_SECONDS = 300
+RESET_MAX_ATTEMPTS = 5
+
+
+def check_reset_rate_limit(key: str) -> bool:
+    now = time.time()
+    recent = [ts for ts in RESET_ATTEMPTS[key] if now - ts < RESET_WINDOW_SECONDS]
+    if len(recent) >= RESET_MAX_ATTEMPTS:
+        RESET_ATTEMPTS[key] = recent
+        return False
+    recent.append(now)
+    RESET_ATTEMPTS[key] = recent
+    return True
+
 
 THEMES = {
     "red_white": {
-        "label": "Red + White (Default)",
+        "label": "Classic Red & Crisp White",
         "primary": "#C8102E",
-        "primary_dark": "#8F071E",
+        "primary_dark": "#9E0B24",
         "primary_soft": "#FFE6EA",
         "bg": "#FFF6F7",
         "card": "#FFFFFF",
-        "text": "#190609",
-        "muted": "#6B5357",
-        "border": "#F1CFD5",
-        "nav_bg": "#FFFFFF",
+        "text": "#1C1416",
+        "muted": "#6E585C",
+        "border": "#F2D2D7",
+        "green": "#138A36",
+        "blue": "#1565C0",
     },
-    "red_black": {
-        "label": "Red + Black",
-        "primary": "#E11D48",
-        "primary_dark": "#9F1239",
-        "primary_soft": "#2B1118",
-        "bg": "#0D0B0E",
-        "card": "#17141B",
-        "text": "#FAF5F7",
-        "muted": "#A999A0",
-        "border": "#2E252B",
-        "nav_bg": "#141117",
-    },
-    "purple_white": {
-        "label": "Purple + White",
-        "primary": "#6D28D9",
-        "primary_dark": "#4C1D95",
-        "primary_soft": "#EDE9FE",
-        "bg": "#F6F4FF",
+    "crimson_blush": {
+        "label": "Crimson & Soft Blush",
+        "primary": "#B80D28",
+        "primary_dark": "#8E081E",
+        "primary_soft": "#FFE2E7",
+        "bg": "#FFF4F6",
         "card": "#FFFFFF",
-        "text": "#1A0B36",
-        "muted": "#5E5278",
-        "border": "#DDD6FE",
-        "nav_bg": "#FFFFFF",
+        "text": "#1E1214",
+        "muted": "#72575B",
+        "border": "#F0CDD3",
+        "green": "#15803D",
+        "blue": "#1D4ED8",
     },
-    "purple_black": {
-        "label": "Purple + Black",
-        "primary": "#8B5CF6",
-        "primary_dark": "#5B21B6",
-        "primary_soft": "#221938",
-        "bg": "#0E0C17",
-        "card": "#181526",
-        "text": "#F7F5FF",
-        "muted": "#A39BC2",
-        "border": "#2C2642",
-        "nav_bg": "#151221",
-    },
-    "orange_white": {
-        "label": "Orange + White",
-        "primary": "#EA580C",
-        "primary_dark": "#9A3412",
-        "primary_soft": "#FFEDD5",
-        "bg": "#FFF8F2",
+    "ruby_ivory": {
+        "label": "Ruby & Warm Ivory",
+        "primary": "#A61C2E",
+        "primary_dark": "#7D1220",
+        "primary_soft": "#FDE6E9",
+        "bg": "#FAF6F2",
         "card": "#FFFFFF",
-        "text": "#220E04",
-        "muted": "#725749",
-        "border": "#FED7AA",
-        "nav_bg": "#FFFFFF",
+        "text": "#211717",
+        "muted": "#6D5D5C",
+        "border": "#EADBD7",
+        "green": "#166534",
+        "blue": "#1E40AF",
     },
-    "blue_white": {
-        "label": "Blue + White",
-        "primary": "#1D4ED8",
-        "primary_dark": "#1E3A8A",
-        "primary_soft": "#DBEAFE",
-        "bg": "#F2F7FF",
-        "card": "#FFFFFF",
-        "text": "#0A1730",
-        "muted": "#516382",
-        "border": "#BFDBFE",
-        "nav_bg": "#FFFFFF",
-    },
+}
+
+IMG = {
+    "fallback": "https://images.unsplash.com/photo-1511381939415-e44015466834?auto=format&fit=crop&w=800&q=80",
+    "banner_1": "https://images.unsplash.com/photo-1481391319762-47dff72954d9?auto=format&fit=crop&w=1000&q=80",
+    "banner_2": "https://images.unsplash.com/photo-1549007994-cb92caebd54b?auto=format&fit=crop&w=1000&q=80",
+    "banner_3": "https://images.unsplash.com/photo-1587049352846-4a222e784d38?auto=format&fit=crop&w=1000&q=80",
+    "normal_plan_1": "https://images.unsplash.com/photo-1511381939415-e44015466834?auto=format&fit=crop&w=800&q=80",
+    "normal_plan_2": "https://images.unsplash.com/photo-1549007994-cb92caebd54b?auto=format&fit=crop&w=800&q=80",
+    "normal_plan_3": "https://images.unsplash.com/photo-1575377427642-087cf684f29d?auto=format&fit=crop&w=800&q=80",
+    "normal_plan_4": "https://images.unsplash.com/photo-1606312619070-d48b4c652a52?auto=format&fit=crop&w=800&q=80",
+    "normal_plan_5": "https://images.unsplash.com/photo-1587049352846-4a222e784d38?auto=format&fit=crop&w=800&q=80",
+    "normal_plan_6": "https://images.unsplash.com/photo-1621939514649-280e2ee25f60?auto=format&fit=crop&w=800&q=80",
+    "normal_plan_7": "https://images.unsplash.com/photo-1499195333224-3ce974eecb47?auto=format&fit=crop&w=800&q=80",
+    "vip_plan_1": "https://images.unsplash.com/photo-1526080652727-5b77f74eacd2?auto=format&fit=crop&w=800&q=80",
+    "vip_plan_2": "https://images.unsplash.com/photo-1511381939415-e44015466834?auto=format&fit=crop&w=800&q=80",
+    "vip_plan_3": "https://images.unsplash.com/photo-1549007994-cb92caebd54b?auto=format&fit=crop&w=800&q=80",
 }
 
 
 class SiteConfig(db.Model):
     id = db.Column(db.Integer, primary_key=True)
-    site_name = db.Column(db.String(100), default="Crimson Atelier")
-    logo_url = db.Column(db.String(500), default=IMG["logo"])
-    auth_bg_url = db.Column(db.String(500), default=IMG["auth_bg"])
-    bonus_banner_url = db.Column(db.String(500), default=IMG["bonus_banner"])
-    theme_key = db.Column(db.String(30), default="red_white")
+    site_name = db.Column(db.String(120), default="Kit Kat Rewards")
+    logo_url = db.Column(db.String(500), default=IMG["normal_plan_1"])
+    auth_bg_url = db.Column(db.String(500), default=IMG["banner_1"])
+    bonus_banner_url = db.Column(db.String(500), default=IMG["banner_2"])
+    theme_key = db.Column(db.String(40), default="red_white")
+    upi_id = db.Column(db.String(120), default="kitkat.pay@upi")
+    upi_payee_name = db.Column(db.String(120), default="Kit Kat")
     min_deposit = db.Column(db.Integer, default=200)
     min_withdrawal = db.Column(db.Integer, default=150)
-    daily_bonus_amount = db.Column(db.Integer, default=10)
-    referral_commission_pct = db.Column(db.Integer, default=30)
-    referral_milestone_count = db.Column(db.Integer, default=5)
-    referral_milestone_bonus = db.Column(db.Integer, default=1000)
-    upi_id = db.Column(db.String(120), default="kitkatpay@upi")
-    upi_payee_name = db.Column(db.String(120), default="Kit Kat")
-    telegram_support_url = db.Column(db.String(300), default="https://t.me/crimson_support")
-    gift_channel_url = db.Column(db.String(300), default="https://t.me/crimson_giftcodes")
-    online_users_count = db.Column(db.Integer, default=1640)
-
-
-class User(db.Model):
-    id = db.Column(db.Integer, primary_key=True)
-    uid = db.Column(db.String(16), unique=True, nullable=False)
-    username = db.Column(db.String(60), nullable=False)
-    mobile = db.Column(db.String(20), unique=True, nullable=False, index=True)
-    password_hash = db.Column(db.String(255), nullable=False)
-    avatar_url = db.Column(db.String(500), default=IMG["avatar"])
-    vip_level = db.Column(db.String(20), default="VIP0")
-    available_fund = db.Column(db.Integer, default=0)
-    recharge_balance = db.Column(db.Integer, default=0)
-    income_balance = db.Column(db.Integer, default=0)
-    total_invested = db.Column(db.Integer, default=0)
-    referral_code = db.Column(db.String(20), unique=True, nullable=False)
-    invited_by = db.Column(db.String(20), nullable=True)
-    saved_methods_json = db.Column(db.Text, default="[]")
-    selected_method_id = db.Column(db.String(40), default="")
-    last_bonus_date = db.Column(db.String(20), nullable=True)
-    is_blocked = db.Column(db.Boolean, default=False)
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
-
-
-class Banner(db.Model):
-    id = db.Column(db.Integer, primary_key=True)
-    title = db.Column(db.String(100), nullable=False)
-    image_url = db.Column(db.String(500), nullable=False)
-    sort_order = db.Column(db.Integer, default=0)
+    daily_bonus_amount = db.Column(db.Integer, default=15)
+    online_users_count = db.Column(db.Integer, default=148)
+    referral_commission_pct = db.Column(db.Integer, default=5)
+    referral_milestone_count = db.Column(db.Integer, default=10)
+    referral_milestone_bonus = db.Column(db.Integer, default=100)
+    telegram_support_url = db.Column(db.String(300), default="https://t.me")
+    gift_channel_url = db.Column(db.String(300), default="https://t.me")
 
 
 class Announcement(db.Model):
     id = db.Column(db.Integer, primary_key=True)
-    text = db.Column(db.String(280), nullable=False)
+    text = db.Column(db.String(300), default="Welcome to Kit Kat Rewards! Explore Normal & VIP editions.")
     is_active = db.Column(db.Boolean, default=True)
+
+
+class Banner(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    title = db.Column(db.String(120))
+    image_url = db.Column(db.String(500))
+    sort_order = db.Column(db.Integer, default=0)
 
 
 class Plan(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     category = db.Column(db.String(20), default="normal")
     badge_limit = db.Column(db.String(40), default="Limit 0/10")
-    title = db.Column(db.String(140), nullable=False)
-    image_url = db.Column(db.String(500), nullable=False)
-    price = db.Column(db.Integer, nullable=False)
-    daily_income = db.Column(db.Integer, nullable=False)
-    total_income = db.Column(db.Integer, nullable=False)
-    end_days = db.Column(db.Integer, default=3)
-
-
-class UserOrder(db.Model):
-    id = db.Column(db.Integer, primary_key=True)
-    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
-    plan_id = db.Column(db.Integer, db.ForeignKey("plan.id"), nullable=False)
-    plan_title = db.Column(db.String(140), nullable=False)
-    plan_image = db.Column(db.String(500), nullable=False)
-    price = db.Column(db.Integer, nullable=False)
-    daily_income = db.Column(db.Integer, nullable=False)
-    total_income = db.Column(db.Integer, nullable=False)
-    end_days = db.Column(db.Integer, nullable=False)
-    status = db.Column(db.String(25), default="Active")
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    title = db.Column(db.String(120))
+    description = db.Column(db.String(240), default="")
+    image_url = db.Column(db.String(500))
+    price = db.Column(db.Integer, default=300)
+    daily_income = db.Column(db.Integer, default=60)
+    total_income = db.Column(db.Integer, default=300)
+    end_days = db.Column(db.Integer, default=5)
 
 
 class Task(db.Model):
     id = db.Column(db.Integer, primary_key=True)
-    title = db.Column(db.String(140), nullable=False)
-    description = db.Column(db.String(240), nullable=False)
-    action_link = db.Column(db.String(300), default="https://youtube.com")
-    image_url = db.Column(db.String(500), default=IMG["normal_plan_1"])
-    reward_amount = db.Column(db.Integer, nullable=False)
+    title = db.Column(db.String(140))
+    description = db.Column(db.String(260))
+    action_link = db.Column(db.String(400))
+    image_url = db.Column(db.String(500))
+    reward_amount = db.Column(db.Integer, default=20)
     is_active = db.Column(db.Boolean, default=True)
+
+
+class GiftCode(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    code = db.Column(db.String(60), unique=True, nullable=False)
+    amount = db.Column(db.Integer, default=50)
+    max_users = db.Column(db.Integer, default=100)
+    used_users = db.Column(db.Integer, default=0)
+    is_active = db.Column(db.Boolean, default=True)
+
+
+class User(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    uid = db.Column(db.String(20), unique=True, nullable=False)
+    username = db.Column(db.String(80), nullable=False)
+    mobile = db.Column(db.String(20), unique=True, nullable=False)
+    password_hash = db.Column(db.String(256), nullable=False)
+    avatar_url = db.Column(db.String(500), default=IMG["normal_plan_1"])
+    referral_code = db.Column(db.String(24), unique=True, nullable=False)
+    invited_by = db.Column(db.String(24), nullable=True)
+    recharge_balance = db.Column(db.Integer, default=0)
+    income_balance = db.Column(db.Integer, default=0)
+    available_fund = db.Column(db.Integer, default=0)
+    total_invested = db.Column(db.Integer, default=0)
+    saved_methods_json = db.Column(db.Text, default="[]")
+    selected_method_id = db.Column(db.String(60), default="")
+    last_bonus_date = db.Column(db.String(20), nullable=True)
+    is_blocked = db.Column(db.Boolean, default=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+
+class UserOrder(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, nullable=False)
+    plan_id = db.Column(db.Integer, nullable=False)
+    plan_title = db.Column(db.String(120))
+    plan_image = db.Column(db.String(500))
+    price = db.Column(db.Integer)
+    daily_income = db.Column(db.Integer)
+    total_income = db.Column(db.Integer)
+    end_days = db.Column(db.Integer)
+    status = db.Column(db.String(30), default="Active")
+    bought_at = db.Column(db.DateTime, default=datetime.utcnow)
 
 
 class TaskClaim(db.Model):
     id = db.Column(db.Integer, primary_key=True)
-    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
-    task_id = db.Column(db.Integer, db.ForeignKey("task.id"), nullable=False)
-    proof = db.Column(db.String(220), default="Completed via URL")
-    status = db.Column(db.String(25), default="Approved")
+    user_id = db.Column(db.Integer, nullable=False)
+    task_id = db.Column(db.Integer, nullable=False)
+    proof = db.Column(db.String(300))
+    status = db.Column(db.String(30), default="Approved")
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
 
 class RechargeOrder(db.Model):
     id = db.Column(db.Integer, primary_key=True)
-    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    user_id = db.Column(db.Integer, nullable=False)
     amount = db.Column(db.Integer, nullable=False)
-    method = db.Column(db.String(40), default="UPI / QR")
-    utr = db.Column(db.String(80), nullable=False)
-    status = db.Column(db.String(25), default="Approved")
+    method = db.Column(db.String(60), default="Kit Kat QR / UPI")
+    utr = db.Column(db.String(120), nullable=False)
+    status = db.Column(db.String(30), default="Pending")
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
 
 class WithdrawOrder(db.Model):
     id = db.Column(db.Integer, primary_key=True)
-    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    user_id = db.Column(db.Integer, nullable=False)
     amount = db.Column(db.Integer, nullable=False)
-    payout_summary = db.Column(db.String(220), nullable=False)
-    status = db.Column(db.String(25), default="Pending")
+    payout_summary = db.Column(db.String(240), nullable=False)
+    status = db.Column(db.String(30), default="Pending")
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
 
 class BonusLog(db.Model):
     id = db.Column(db.Integer, primary_key=True)
-    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    user_id = db.Column(db.Integer, nullable=False)
     amount = db.Column(db.Integer, nullable=False)
     claimed_at = db.Column(db.DateTime, default=datetime.utcnow)
 
 
-class GiftCode(db.Model):
-    id = db.Column(db.Integer, primary_key=True)
-    code = db.Column(db.String(40), unique=True, nullable=False)
-    amount = db.Column(db.Integer, nullable=False)
-    max_users = db.Column(db.Integer, default=20)
-    used_users = db.Column(db.Integer, default=0)
-    is_active = db.Column(db.Boolean, default=True)
-
-
 class GiftClaim(db.Model):
     id = db.Column(db.Integer, primary_key=True)
-    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
-    gift_id = db.Column(db.Integer, db.ForeignKey("gift_code.id"), nullable=False)
-    code = db.Column(db.String(40), nullable=False)
-    amount = db.Column(db.Integer, nullable=False)
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    user_id = db.Column(db.Integer, nullable=False)
+    gift_id = db.Column(db.Integer, nullable=False)
+    code = db.Column(db.String(60))
+    amount = db.Column(db.Integer)
+    claimed_at = db.Column(db.DateTime, default=datetime.utcnow)
 
 
-def seed_initial():
+def seed_database():
     db.create_all()
-    cfg = SiteConfig.query.first()
-    if not cfg:
-        cfg = SiteConfig()
-        db.session.add(cfg)
-    else:
-        cfg.upi_payee_name = "Kit Kat"
-
+    if not SiteConfig.query.first():
+        db.session.add(SiteConfig())
+    if not Announcement.query.first():
+        db.session.add(Announcement(text="Welcome to Kit Kat Rewards! Classic packs, daily check-ins & fast UPI/QR deposits.", is_active=True))
     if Banner.query.count() == 0:
-        for i in range(1, 5):
-            db.session.add(Banner(title=f"Spotlight {i}", image_url=IMG[f"banner_{i}"], sort_order=i))
-
-    if Announcement.query.count() == 0:
-        db.session.add(Announcement(text="Daily Check-In ₹10 Bonus • Pay to Kit Kat via QR or UPI App • 30% Referral Commission + ₹1000 Bonus on 5 Invites"))
-
+        db.session.add_all([
+            Banner(title="Classic Wafer Pack", image_url=IMG["banner_1"], sort_order=1),
+            Banner(title="Dark Edition Collection", image_url=IMG["banner_2"], sort_order=2),
+            Banner(title="Festive Assortment", image_url=IMG["banner_3"], sort_order=3),
+        ])
     if Plan.query.count() == 0:
-        normals = [
-            ("Reserve Harvest Box", "Limit 0/10", IMG["normal_plan_1"], 300, 120, 360, 3),
-            ("Cocoa Crisp Selection", "Limit 0/10", IMG["normal_plan_2"], 600, 250, 1250, 5),
-            ("Velvet Truffle Pack", "Limit 0/8", IMG["normal_plan_3"], 1000, 420, 2940, 7),
-            ("Roasted Praline Set", "Limit 0/8", IMG["normal_plan_4"], 1500, 580, 5800, 10),
-            ("Grand Atelier Hamper", "Limit 0/5", IMG["normal_plan_5"], 2200, 820, 11480, 14),
-        ]
-        vips = [
-            ("VIP Gold Vault I", "VIP 1", IMG["vip_plan_1"], 4500, 1400, 28000, 20),
-            ("VIP Platinum Vault II", "VIP 2", IMG["vip_plan_2"], 7500, 2400, 60000, 25),
-            ("VIP Diamond Vault III", "VIP 3", IMG["vip_plan_3"], 12000, 3900, 117000, 30),
-            ("VIP Royal Vault IV", "VIP 4", IMG["vip_plan_4"], 18000, 5800, 203000, 35),
-            ("VIP Sovereign Vault V", "VIP 5", IMG["vip_plan_5"], 25000, 8200, 328000, 40),
-        ]
-        for title, badge, pic, price, daily, tot, days in normals:
-            db.session.add(Plan(category="normal", badge_limit=badge, title=title, image_url=pic, price=price, daily_income=daily, total_income=tot, end_days=days))
-        for title, badge, pic, price, daily, tot, days in vips:
-            db.session.add(Plan(category="vip", badge_limit=badge, title=title, image_url=pic, price=price, daily_income=daily, total_income=tot, end_days=days))
-
+        db.session.add_all([
+            Plan(category="normal", badge_limit="Limit 0/10", title="Kit Kat Original 4-Finger", description="Crisp wafer layers coated in smooth milk chocolate.", image_url=IMG["normal_plan_1"], price=300, daily_income=60, total_income=300, end_days=5),
+            Plan(category="normal", badge_limit="Limit 0/10", title="Kit Kat Dark 70% Cocoa", description="Rich dark cocoa block with classic wafer crunch.", image_url=IMG["normal_plan_2"], price=500, daily_income=90, total_income=540, end_days=6),
+            Plan(category="normal", badge_limit="Limit 0/8", title="Kit Kat Hazelnut Crunch", description="Roasted hazelnut pieces folded into milk chocolate.", image_url=IMG["normal_plan_3"], price=800, daily_income=135, total_income=945, end_days=7),
+            Plan(category="normal", badge_limit="Limit 0/8", title="Kit Kat Caramel Drizzle", description="Golden caramel finish over crisp baked wafers.", image_url=IMG["normal_plan_4"], price=1200, daily_income=190, total_income=1520, end_days=8),
+            Plan(category="normal", badge_limit="Limit 0/6", title="Kit Kat Mint Crisp Bar", description="Refreshing peppermint notes with light cocoa.", image_url=IMG["normal_plan_5"], price=1500, daily_income=230, total_income=2070, end_days=9),
+            Plan(category="normal", badge_limit="Limit 0/6", title="Kit Kat White Velvet Pack", description="Creamy white confection layered with crisp wafers.", image_url=IMG["normal_plan_6"], price=2000, daily_income=300, total_income=3000, end_days=10),
+            Plan(category="normal", badge_limit="Limit 0/5", title="Kit Kat Mocha Roast Edition", description="Bold roasted coffee aroma paired with wafer snaps.", image_url=IMG["normal_plan_7"], price=2500, daily_income=370, total_income=3700, end_days=10),
+            Plan(category="normal", badge_limit="Limit 0/5", title="Kit Kat Cookie Crumble Box", description="Crushed biscuit bits with smooth chocolate glaze.", image_url=IMG["normal_plan_2"], price=3000, daily_income=440, total_income=4840, end_days=11),
+            Plan(category="normal", badge_limit="Limit 0/5", title="Kit Kat Berry Swirl Pack", description="Subtle berry sweetness balanced with crisp wafers.", image_url=IMG["normal_plan_3"], price=3500, daily_income=510, total_income=5610, end_days=11),
+            Plan(category="normal", badge_limit="Limit 0/4", title="Kit Kat Pistachio Classic", description="Pistachio-inspired flavor on signature wafers.", image_url=IMG["normal_plan_4"], price=4000, daily_income=580, total_income=6960, end_days=12),
+            Plan(category="normal", badge_limit="Limit 0/4", title="Kit Kat Almond Praline", description="Toasted almond praline notes with crisp crunch.", image_url=IMG["normal_plan_5"], price=4500, daily_income=650, total_income=7800, end_days=12),
+            Plan(category="normal", badge_limit="Limit 0/3", title="Kit Kat Family Vault Box", description="Large assortment box for group sharing.", image_url=IMG["normal_plan_6"], price=5500, daily_income=780, total_income=10140, end_days=13),
+            Plan(category="vip", badge_limit="VIP", title="Kit Kat Collector Chest", description="Limited edition collector tin with signature bars.", image_url=IMG["vip_plan_1"], price=6000, daily_income=950, total_income=13300, end_days=14),
+            Plan(category="vip", badge_limit="VIP", title="Kit Kat Grand Reserve", description="Special reserve selection with crisp wafer layers.", image_url=IMG["vip_plan_2"], price=10000, daily_income=1600, total_income=24000, end_days=15),
+            Plan(category="vip", badge_limit="VIP", title="Kit Kat Master Hamper", description="Flagship hamper edition for dedicated members.", image_url=IMG["vip_plan_3"], price=18000, daily_income=2900, total_income=46400, end_days=16),
+        ])
     if Task.query.count() == 0:
         db.session.add_all([
-            Task(title="Visit Official YouTube Showcase", description="Open the showcase link to complete this daily reward task.", action_link="https://youtube.com", image_url=IMG["normal_plan_1"], reward_amount=25),
-            Task(title="Open Official Telegram Channel", description="Visit our Telegram channel link and claim your instant task reward.", action_link="https://t.me", image_url=IMG["normal_plan_2"], reward_amount=30),
-            Task(title="Explore Featured Member Guide", description="Open the featured guide URL to finish this task.", action_link="https://t.me", image_url=IMG["normal_plan_3"], reward_amount=40),
+            Task(title="Visit Official Channel", description="Open our official channel link to view latest updates.", action_link="https://t.me", image_url=IMG["normal_plan_1"], reward_amount=20),
+            Task(title="Explore Featured Editions", description="Browse our featured collection page and return.", action_link="https://example.com", image_url=IMG["normal_plan_2"], reward_amount=25),
         ])
-
     if GiftCode.query.count() == 0:
-        db.session.add(GiftCode(code="WELCOME50", amount=50, max_users=100))
-
+        db.session.add(GiftCode(code="KITKAT50", amount=50, max_users=500, is_active=True))
     db.session.commit()
 
 
 with app.app_context():
-    seed_initial()
+    seed_database()
 
 
-def mask_mobile(m: str) -> str:
-    d = re.sub(r"\D", "", m or "")
-    return f"{d[:3]}***{d[-4:]}" if len(d) >= 7 else d
+def mask_mobile(mobile: str) -> str:
+    m = re.sub(r"\D", "", mobile or "")
+    if len(m) >= 10:
+        return f"{m[:2]}******{m[-2:]}"
+    return m
 
 
 def current_user():
     uid = session.get("user_id")
-    return User.query.get(uid) if uid else None
+    if not uid:
+        return None
+    u = db.session.get(User, uid)
+    if not u or u.is_blocked:
+        return None
+    return u
 
 
-def is_admin_logged():
+def is_admin_logged() -> bool:
     return bool(session.get("admin_auth"))
 
 
-def get_user_methods(u: User):
+def get_user_methods(u: User) -> list:
     try:
-        arr = json.loads(u.saved_methods_json or "[]")
-        return arr if isinstance(arr, list) else []
+        data = json.loads(u.saved_methods_json or "[]")
+        return data if isinstance(data, list) else []
     except Exception:
         return []
 
 
-def serialize_user(u: User):
-    orders = UserOrder.query.filter_by(user_id=u.id).order_by(UserOrder.created_at.desc()).all()
-    claims = TaskClaim.query.filter_by(user_id=u.id).order_by(TaskClaim.created_at.desc()).all()
-    recharges = RechargeOrder.query.filter_by(user_id=u.id).order_by(RechargeOrder.created_at.desc()).all()
-    withdrawals = WithdrawOrder.query.filter_by(user_id=u.id).order_by(WithdrawOrder.created_at.desc()).all()
-    bonuses = BonusLog.query.filter_by(user_id=u.id).order_by(BonusLog.claimed_at.desc()).all()
-    gifts = GiftClaim.query.filter_by(user_id=u.id).order_by(GiftClaim.created_at.desc()).all()
-    invited = User.query.filter_by(invited_by=u.referral_code).all()
-    methods = get_user_methods(u)
-
-    approved_task_earnings = sum(
-        Task.query.get(c.task_id).reward_amount
-        for c in claims
-        if c.status == "Approved" and Task.query.get(c.task_id)
-    )
-    approved_tasks_count = sum(1 for c in claims if c.status == "Approved")
-    completed_task_ids = [c.task_id for c in claims if c.status == "Approved"]
+def serialize_user(u: User) -> dict:
+    orders = UserOrder.query.filter_by(user_id=u.id).order_by(UserOrder.id.desc()).all()
+    claims = TaskClaim.query.filter_by(user_id=u.id, status="Approved").all()
+    done_ids = [c.task_id for c in claims]
+    tasks_by_id = {t.id: t for t in Task.query.all()}
+    task_earn = sum(tasks_by_id[tid].reward_amount for tid in done_ids if tid in tasks_by_id)
+    recharges = RechargeOrder.query.filter_by(user_id=u.id).order_by(RechargeOrder.id.desc()).all()
+    withdrawals = WithdrawOrder.query.filter_by(user_id=u.id).order_by(WithdrawOrder.id.desc()).all()
+    bonuses = BonusLog.query.filter_by(user_id=u.id).order_by(BonusLog.id.desc()).all()
+    gifts = GiftClaim.query.filter_by(user_id=u.id).order_by(GiftClaim.id.desc()).all()
+    refs = User.query.filter_by(invited_by=u.referral_code).order_by(User.id.desc()).all()
 
     return {
         "id": u.id,
@@ -362,39 +328,57 @@ def serialize_user(u: User):
         "username": u.username,
         "mobile": u.mobile,
         "masked_mobile": mask_mobile(u.mobile),
-        "avatar_url": u.avatar_url or IMG["avatar"],
-        "vip_level": u.vip_level,
-        "available_fund": u.available_fund,
+        "avatar_url": u.avatar_url or IMG["normal_plan_1"],
+        "referral_code": u.referral_code,
+        "invited_by": u.invited_by,
         "recharge_balance": u.recharge_balance,
         "income_balance": u.income_balance,
+        "available_fund": u.available_fund,
         "total_invested": u.total_invested,
-        "referral_code": u.referral_code,
-        "payment_methods": methods,
-        "selected_method_id": u.selected_method_id or (methods[0]["id"] if methods else ""),
-        "last_bonus_date": u.last_bonus_date,
-        "approved_tasks_count": approved_tasks_count,
-        "approved_task_earnings": approved_task_earnings,
-        "completed_task_ids": completed_task_ids,
-        "refer_count": len(invited),
-        "referrals": [{"username": x.username, "uid": x.uid, "mobile": mask_mobile(x.mobile)} for x in invited],
+        "payment_methods": get_user_methods(u),
+        "selected_method_id": u.selected_method_id or "",
+        "completed_task_ids": done_ids,
+        "approved_tasks_count": len(done_ids),
+        "approved_task_earnings": task_earn,
+        "refer_count": len(refs),
+        "referrals": [{"uid": r.uid, "username": r.username, "mobile": mask_mobile(r.mobile)} for r in refs],
         "orders": [
             {
                 "id": o.id,
                 "plan_title": o.plan_title,
-                "plan_image": o.plan_image,
+                "plan_image": o.plan_image or IMG["normal_plan_1"],
                 "price": o.price,
                 "daily_income": o.daily_income,
                 "total_income": o.total_income,
                 "end_days": o.end_days,
                 "status": o.status,
-                "bought_at": o.created_at.strftime("%Y-%m-%d %H:%M"),
+                "bought_at": o.bought_at.strftime("%Y-%m-%d %H:%M"),
             }
             for o in orders
         ],
-        "recharges": [{"id": r.id, "amount": r.amount, "method": r.method, "utr": r.utr, "status": r.status, "at": r.created_at.strftime("%Y-%m-%d %H:%M")} for r in recharges],
-        "withdrawals": [{"id": w.id, "amount": w.amount, "method": w.payout_summary, "status": w.status, "at": w.created_at.strftime("%Y-%m-%d %H:%M")} for w in withdrawals],
-        "bonuses": [{"id": b.id, "amount": b.amount, "at": b.claimed_at.strftime("%Y-%m-%d %H:%M")} for b in bonuses],
-        "gifts": [{"id": g.id, "code": g.code, "amount": g.amount, "at": g.created_at.strftime("%Y-%m-%d %H:%M")} for g in gifts],
+        "recharges": [
+            {
+                "id": r.id,
+                "amount": r.amount,
+                "method": r.method,
+                "utr": r.utr,
+                "status": r.status,
+                "at": r.created_at.strftime("%Y-%m-%d %H:%M"),
+            }
+            for r in recharges
+        ],
+        "withdrawals": [
+            {
+                "id": w.id,
+                "amount": w.amount,
+                "method": w.payout_summary,
+                "status": w.status,
+                "at": w.created_at.strftime("%Y-%m-%d %H:%M"),
+            }
+            for w in withdrawals
+        ],
+        "bonuses": [{"amount": b.amount, "at": b.claimed_at.strftime("%Y-%m-%d %H:%M")} for b in bonuses],
+        "gifts": [{"code": g.code, "amount": g.amount, "at": g.claimed_at.strftime("%Y-%m-%d %H:%M")} for g in gifts],
     }
 
 
@@ -402,11 +386,8 @@ HTML = """<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
   <title>{{ cfg.site_name }}</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <style>
     :root {
       --primary: {{ th.primary }};
@@ -417,121 +398,523 @@ HTML = """<!DOCTYPE html>
       --text: {{ th.text }};
       --muted: {{ th.muted }};
       --border: {{ th.border }};
-      --nav-bg: {{ th.nav_bg }};
-      --green: #15803D;
-      --green-soft: #DCFCE7;
-      --blue: #1D4ED8;
-      --blue-soft: #DBEAFE;
+      --green: {{ th.green }};
+      --blue: {{ th.blue }};
+      --radius-card: 18px;
+      --radius-btn: 14px;
+      --shadow-card: 0 8px 24px rgba(28, 20, 22, 0.06);
+      --shadow-btn: 0 4px 12px rgba(200, 16, 46, 0.22);
     }
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      max-width: 100%;
+      overflow-x: hidden;
       background: var(--bg);
       color: var(--text);
-      font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-      min-height: 100vh;
-      overflow-x: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
       -webkit-font-smoothing: antialiased;
     }
-    h1, h2, .brand-serif {
-      font-family: 'Playfair Display', Georgia, serif;
-      letter-spacing: -0.01em;
+
+    button, a, input, select, [role="button"], .menu-link, .premium-tile, .saved-method-card {
+      touch-action: manipulation;
+      outline: none;
     }
 
-    /* Top Toast Banners (Green = Claim / Red = Insufficient Balance) */
-    .top-toast {
-      position: fixed;
-      top: 14px;
-      left: 50%;
-      transform: translateX(-50%) translateY(-150%);
-      width: calc(100% - 28px);
-      max-width: 412px;
-      color: #FFFFFF;
-      padding: 13px 16px;
-      border-radius: 16px;
+    button::-moz-focus-inner, a::-moz-focus-inner {
+      border: 0;
+      padding: 0;
+    }
+
+    button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible {
+      outline: 2px solid var(--primary);
+      outline-offset: 2px;
+    }
+
+    .auth-page {
+      min-height: 100dvh;
+      width: 100%;
+      background-image: url("{{ cfg.auth_bg_url }}");
+      background-size: cover;
+      background-position: center;
+      background-repeat: no-repeat;
+      position: relative;
       display: flex;
       align-items: center;
-      gap: 10px;
+      justify-content: center;
+      padding: 20px 14px;
+    }
+
+    .auth-scrim {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(160deg, rgba(24, 10, 14, 0.72), rgba(140, 12, 34, 0.52));
+      backdrop-filter: blur(3px);
+    }
+
+    .auth-sheet {
+      position: relative;
+      z-index: 2;
+      width: 100%;
+      max-width: 410px;
+      background: rgba(255, 255, 255, 0.97);
+      border-radius: 26px;
+      padding: 24px 20px;
+      box-shadow: 0 22px 54px rgba(0, 0, 0, 0.34);
+      color: #1C1416;
+      animation: popIn 0.25s ease-out;
+    }
+
+    .auth-logo {
+      width: 72px;
+      height: 72px;
+      border-radius: 20px;
+      object-fit: contain;
+      background: #FFF6F7;
+      border: 2px solid #F2D2D7;
+      display: block;
+      margin: 0 auto 10px;
+    }
+
+    .mode-switch {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      background: #F7ECEE;
+      padding: 4px;
+      border-radius: 14px;
+      margin-bottom: 14px;
+    }
+
+    .mode-tab {
+      border: none;
+      background: transparent;
+      padding: 9px 10px;
+      border-radius: 11px;
+      font-weight: 800;
       font-size: 13px;
-      font-weight: 700;
-      z-index: 95;
-      transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+      color: #6E585C;
+      cursor: pointer;
+      transition: background 0.18s ease, color 0.18s ease, transform 0.12s ease;
     }
-    .top-toast.green {
-      background: linear-gradient(90deg, #15803D, #16A34A);
-      box-shadow: 0 12px 28px rgba(21, 128, 61, 0.34);
+
+    .mode-tab.active {
+      background: #C8102E;
+      color: #fff;
+      box-shadow: 0 4px 12px rgba(200, 16, 46, 0.25);
     }
-    .top-toast.red {
-      background: linear-gradient(90deg, #B91C1C, #DC2626);
-      box-shadow: 0 12px 28px rgba(185, 28, 28, 0.36);
+
+    .mode-tab:active {
+      transform: scale(0.97);
     }
-    .top-toast.show { transform: translateX(-50%) translateY(0); }
 
     .shell {
-      max-width: 440px;
+      width: 100%;
+      max-width: 480px;
+      min-height: 100dvh;
       margin: 0 auto;
-      min-height: 100vh;
       background: var(--bg);
-      padding-bottom: 96px;
+      padding-bottom: 94px;
       position: relative;
-      box-shadow: 0 0 50px rgba(25, 6, 9, 0.09);
     }
-    .page { display: none; padding: 14px; animation: fadeUp 0.24s cubic-bezier(0.22, 1, 0.36, 1); }
-    .page.active { display: block; }
-    @keyframes fadeUp { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
 
-    /* Top Red Bar on Homepage */
+    .page {
+      display: none;
+      padding: 12px 14px 18px;
+      animation: pageFadeIn 0.22s ease-out;
+    }
+
+    .page.active {
+      display: block;
+    }
+
+    @keyframes pageFadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    @keyframes popIn {
+      from { opacity: 0; transform: scale(0.95); }
+      to { opacity: 1; transform: scale(1); }
+    }
+
     .home-top-red-bar {
-      background: linear-gradient(135deg, #D91434, #960820);
-      color: #FFFFFF;
-      border-radius: 18px;
-      padding: 11px 14px;
-      margin-bottom: 12px;
+      background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+      color: #fff;
+      border-radius: 20px;
+      padding: 13px 15px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 10px;
-      box-shadow: 0 10px 22px rgba(150, 8, 32, 0.24);
+      gap: 12px;
+      margin-bottom: 12px;
+      box-shadow: var(--shadow-btn);
     }
-    .home-user-meta { min-width: 0; flex: 1; }
+
+    .home-user-meta {
+      min-width: 0;
+      flex: 1;
+    }
+
     .home-user-name {
-      font-size: 13px;
+      font-size: 15px;
       font-weight: 800;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
+
     .home-user-bal {
       font-size: 12px;
       font-weight: 700;
-      opacity: 0.95;
+      opacity: 0.94;
       margin-top: 2px;
     }
+
     .home-pfp {
-      width: 40px;
-      height: 40px;
+      width: 44px;
+      height: 44px;
       border-radius: 50%;
-      object-fit: cover;
-      border: 2px solid rgba(255, 255, 255, 0.9);
+      object-fit: contain;
+      background: #fff;
+      border: 2px solid rgba(255, 255, 255, 0.85);
       flex-shrink: 0;
       cursor: pointer;
+    }
+
+    .hero-slider {
+      position: relative;
+      width: 100%;
+      height: 174px;
+      border-radius: 20px;
+      overflow: hidden;
+      background: var(--card);
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow-card);
+      margin-bottom: 12px;
+    }
+
+    .hero-slider img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      background: #FFF9FA;
+      display: block;
+    }
+
+    .slider-dots {
+      position: absolute;
+      bottom: 9px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 6px;
+      background: rgba(0, 0, 0, 0.28);
+      padding: 4px 8px;
+      border-radius: 999px;
+    }
+
+    .s-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.55);
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .s-dot.active {
+      width: 18px;
+      border-radius: 999px;
+      background: #fff;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .premium-tile {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 12px 8px;
+      text-align: center;
+      cursor: pointer;
+      box-shadow: var(--shadow-card);
+      transition: transform 0.14s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+    }
+
+    .premium-tile:hover {
+      transform: translateY(-2px);
+      border-color: var(--primary);
+    }
+
+    .premium-tile:active {
+      transform: scale(0.96);
+    }
+
+    .premium-icon-ring {
+      width: 44px;
+      height: 44px;
+      margin: 0 auto 7px;
+      border-radius: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .ann-strip {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 9px 13px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--primary);
+      margin-bottom: 12px;
+      box-shadow: 0 3px 10px rgba(28, 20, 22, 0.03);
+    }
+
+    .seg-tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .seg-btn {
+      padding: 10px 12px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      font-weight: 800;
+      font-size: 13px;
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+
+    .seg-btn.active {
+      background: var(--primary);
+      color: #fff;
+      border-color: var(--primary);
+      box-shadow: var(--shadow-btn);
+    }
+
+    .seg-btn:active {
+      transform: scale(0.97);
     }
 
     .card {
       background: var(--card);
       border: 1px solid var(--border);
-      border-radius: 20px;
-      padding: 15px;
-      box-shadow: 0 8px 22px rgba(25, 6, 9, 0.05);
+      border-radius: var(--radius-card);
+      padding: 14px;
       margin-bottom: 12px;
+      box-shadow: var(--shadow-card);
+    }
+
+    .plan-item {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 14px;
+      margin-bottom: 12px;
+      box-shadow: var(--shadow-card);
+      transition: transform 0.16s ease;
+    }
+
+    .plan-item:hover {
+      transform: translateY(-1px);
+    }
+
+    .plan-grid {
+      display: grid;
+      grid-template-columns: 106px minmax(0, 1fr);
+      gap: 12px;
+      align-items: center;
+    }
+
+    .plan-thumb {
+      position: relative;
+      width: 106px;
+      height: 106px;
+      border-radius: 16px;
+      overflow: hidden;
+      background: #FFF8F9;
+      border: 1px solid var(--border);
+    }
+
+    .plan-thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+
+    .plan-limit {
+      position: absolute;
+      top: 6px;
+      left: 6px;
+      background: rgba(28, 20, 22, 0.82);
+      color: #fff;
+      font-size: 10px;
+      font-weight: 800;
+      padding: 2px 7px;
+      border-radius: 999px;
+    }
+
+    .metric-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      padding: 4px 0;
+      border-bottom: 1px dashed var(--border);
+      gap: 8px;
+    }
+
+    .metric-row:last-child {
+      border-bottom: none;
+    }
+
+    .metric-row span:first-child {
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    .metric-row span:last-child {
+      font-weight: 800;
+      color: var(--green);
+      text-align: right;
+    }
+
+    .btn {
+      border: none;
+      border-radius: var(--radius-btn);
+      padding: 11px 14px;
+      font-weight: 800;
+      font-size: 13px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      text-decoration: none;
+      transition: transform 0.13s ease, filter 0.15s ease, box-shadow 0.18s ease;
+    }
+
+    .btn:hover {
+      filter: brightness(0.97);
+    }
+
+    .btn:active {
+      transform: scale(0.96);
+    }
+
+    .btn-red {
+      background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+      color: #fff;
+      box-shadow: var(--shadow-btn);
+    }
+
+    .btn-green {
+      background: linear-gradient(135deg, var(--green), #0F6B29);
+      color: #fff;
+      box-shadow: 0 4px 12px rgba(19, 138, 54, 0.22);
+    }
+
+    .btn-blue {
+      background: linear-gradient(135deg, var(--blue), #104B8E);
+      color: #fff;
+      box-shadow: 0 4px 12px rgba(21, 101, 192, 0.2);
+    }
+
+    .btn-soft {
+      background: var(--primary-soft);
+      color: var(--primary);
+    }
+
+    .hero-banner-top {
+      background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+      color: #fff;
+      padding: 20px 16px 24px;
+      border-bottom-left-radius: 24px;
+      border-bottom-right-radius: 24px;
+      margin-bottom: 12px;
+      box-shadow: var(--shadow-btn);
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .stat-strip {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 12px 6px;
+      margin: 0 14px 12px;
+      text-align: center;
+      box-shadow: var(--shadow-card);
+    }
+
+    .prog-track {
+      height: 9px;
+      background: var(--primary-soft);
+      border-radius: 999px;
+      overflow: hidden;
+      margin: 8px 0;
+    }
+
+    .prog-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--primary), #FF4D6A);
+      border-radius: 999px;
+      transition: width 0.35s ease;
+    }
+
+    .menu-link {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 13px 4px;
+      border-bottom: 1px solid var(--border);
+      font-size: 13.5px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: transform 0.12s ease, color 0.15s ease;
+    }
+
+    .menu-link:active {
+      transform: translateX(3px);
+    }
+
+    .menu-link:last-child {
+      border-bottom: none;
     }
 
     .sub-topbar {
       display: flex;
       align-items: center;
       gap: 10px;
-      margin-bottom: 14px;
-      padding: 4px 2px;
+      margin-bottom: 12px;
     }
+
     .back-btn {
       width: 38px;
       height: 38px;
@@ -544,298 +927,89 @@ HTML = """<!DOCTYPE html>
       justify-content: center;
       cursor: pointer;
       flex-shrink: 0;
+      transition: transform 0.13s ease, background 0.15s ease;
     }
 
-    .btn {
-      border: none;
-      border-radius: 14px;
-      padding: 12px 16px;
-      font-weight: 700;
-      font-size: 13px;
-      cursor: pointer;
-      position: relative;
-      overflow: hidden;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      text-decoration: none;
-      transition: transform 0.14s ease, box-shadow 0.18s ease;
+    .back-btn:active {
+      transform: scale(0.95);
     }
-    .btn:active { transform: scale(0.97); }
-    .btn-red { background: linear-gradient(135deg, var(--primary), var(--primary-dark)); color: #FFFFFF; box-shadow: 0 8px 18px rgba(200, 16, 46, 0.25); }
-    .btn-green { background: linear-gradient(135deg, #16A34A, #15803D); color: #FFFFFF; box-shadow: 0 8px 18px rgba(21, 128, 61, 0.24); }
-    .btn-blue { background: linear-gradient(135deg, #2563EB, #1D4ED8); color: #FFFFFF; box-shadow: 0 8px 18px rgba(29, 78, 216, 0.24); }
-    .btn-soft { background: var(--primary-soft); color: var(--primary); border: 1px solid var(--border); }
-    .btn-red::after, .btn-green::after, .btn-blue::after {
-      content: "";
-      position: absolute;
-      top: 0;
-      left: -130%;
-      width: 55%;
-      height: 100%;
-      background: linear-gradient(90deg, transparent, rgba(255,255,255,0.36), transparent);
-      transform: skewX(-20deg);
-      animation: sheenSweep 3.2s infinite;
-    }
-    @keyframes sheenSweep { 0% { left: -130%; } 55% { left: 170%; } 100% { left: 170%; } }
 
-    .lbl { display: block; font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 5px; }
+    .lbl {
+      display: block;
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--muted);
+      margin-bottom: 5px;
+    }
+
     .inp, .sel {
       width: 100%;
-      padding: 11px 13px;
+      padding: 11px 12px;
       border-radius: 12px;
       border: 1px solid var(--border);
       background: var(--bg);
       color: var(--text);
-      font-size: 13px;
-      font-family: inherit;
+      font-size: 13.5px;
       margin-bottom: 11px;
-      outline: none;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
     }
-    .inp:focus, .sel:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
 
-    /* Auth Page */
-    .auth-page {
-      min-height: 100vh;
-      background: url('{{ cfg.auth_bg_url }}') center/cover no-repeat;
-      position: relative;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 18px;
+    .inp:focus, .sel:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px var(--primary-soft);
     }
-    .auth-scrim {
-      position: absolute;
-      inset: 0;
-      background: linear-gradient(165deg, rgba(25, 6, 9, 0.8) 0%, rgba(143, 7, 30, 0.72) 52%, rgba(25, 6, 9, 0.88) 100%);
-      backdrop-filter: blur(5px);
-    }
-    .auth-sheet {
-      position: relative;
-      z-index: 2;
-      width: 100%;
-      max-width: 410px;
-      background: rgba(255, 255, 255, 0.97);
-      color: #190609;
-      border-radius: 26px;
-      padding: 24px 20px;
-      box-shadow: 0 24px 50px rgba(0, 0, 0, 0.36);
-      animation: fadeUp 0.28s ease;
-    }
-    .auth-logo {
-      width: 74px;
-      height: 74px;
-      border-radius: 50%;
-      object-fit: cover;
-      border: 3px solid #C8102E;
-      display: block;
-      margin: 0 auto 10px;
-      box-shadow: 0 8px 20px rgba(200, 16, 46, 0.25);
-    }
-    .mode-switch {
+
+    .pay-app-grid {
       display: grid;
-      grid-template-columns: 1fr 1fr;
-      background: #FFF1F3;
-      padding: 4px;
-      border-radius: 14px;
-      margin-bottom: 16px;
-      border: 1px solid #F3D2D7;
-    }
-    .mode-tab {
-      border: none;
-      background: transparent;
-      padding: 9px;
-      border-radius: 11px;
-      font-size: 12px;
-      font-weight: 800;
-      color: #6B5357;
-      cursor: pointer;
-    }
-    .mode-tab.active { background: #C8102E; color: #FFFFFF; }
-
-    /* Carousel & Premium Home Quick Actions */
-    .hero-slider { position: relative; border-radius: 20px; overflow: hidden; height: 184px; border: 1px solid var(--border); background: var(--card); box-shadow: 0 10px 24px rgba(25, 6, 9, 0.07); }
-    .hero-slider img { width: 100%; height: 100%; object-fit: cover; display: block; }
-    .slider-dots { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; }
-    .s-dot { width: 8px; height: 8px; border-radius: 999px; background: rgba(255,255,255,0.55); cursor: pointer; transition: width 0.2s ease; }
-    .s-dot.active { width: 22px; background: #FFFFFF; }
-
-    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; margin: 12px 0; }
-    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-
-    .premium-tile {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 18px;
-      padding: 13px 8px;
-      text-align: center;
-      cursor: pointer;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 7px;
-      box-shadow: 0 8px 18px rgba(25, 6, 9, 0.05);
-      transition: transform 0.16s ease, box-shadow 0.18s ease;
-    }
-    .premium-tile:hover { transform: translateY(-2px); box-shadow: 0 12px 22px rgba(25, 6, 9, 0.08); }
-    .premium-tile:active { transform: scale(0.96); }
-    .premium-icon-ring {
-      width: 46px;
-      height: 46px;
-      border-radius: 15px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      box-shadow: inset 0 1px 0 rgba(255,255,255,0.75), 0 7px 14px rgba(0,0,0,0.07);
-    }
-
-    .ann-strip {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-left: 4px solid var(--primary);
-      border-radius: 14px;
-      padding: 9px 12px;
-      font-size: 12px;
-      font-weight: 600;
-      overflow: hidden;
-      white-space: nowrap;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
       margin-bottom: 12px;
     }
-    .ann-strip span { display: inline-block; padding-left: 100%; animation: annScroll 17s linear infinite; }
-    @keyframes annScroll { 0% { transform: translateX(0); } 100% { transform: translateX(-100%); } }
 
-    .seg-tabs {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 15px;
-      padding: 4px;
-      margin-bottom: 12px;
-    }
-    .seg-btn {
-      border: none;
-      background: transparent;
-      padding: 10px;
-      border-radius: 12px;
-      font-size: 13px;
-      font-weight: 800;
-      color: var(--muted);
-      cursor: pointer;
-      transition: background 0.18s ease, color 0.18s ease;
-    }
-    .seg-btn.active { background: var(--primary); color: #FFFFFF; }
-
-    .plan-item {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 20px;
-      padding: 14px;
-      margin-bottom: 12px;
-      box-shadow: 0 8px 20px rgba(25, 6, 9, 0.05);
-      transition: transform 0.18s ease;
-    }
-    .plan-item:hover { transform: translateY(-2px); }
-    .plan-grid { display: grid; grid-template-columns: 118px 1fr; gap: 12px; align-items: center; }
-    .plan-thumb { position: relative; border-radius: 14px; overflow: hidden; height: 104px; border: 1px solid var(--border); }
-    .plan-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-    .plan-limit { position: absolute; top: 6px; left: 6px; background: rgba(25, 6, 9, 0.84); color: #FFFFFF; font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 7px; }
-    .metric-row { display: flex; justify-content: space-between; align-items: center; font-size: 12px; padding: 4.5px 0; border-bottom: 1px dashed var(--border); }
-    .metric-row:last-child { border-bottom: none; }
-    .metric-row span:first-child { color: var(--muted); font-weight: 600; }
-    .metric-row span:last-child { font-weight: 800; color: var(--primary); }
-
-    /* Non-Overlapping Section Headers */
-    .hero-banner-top {
-      background: linear-gradient(145deg, var(--primary), var(--primary-dark));
-      color: #FFFFFF;
-      padding: 20px 16px 24px;
-      border-bottom-left-radius: 26px;
-      border-bottom-right-radius: 26px;
-      text-align: center;
-      margin-bottom: 12px;
-    }
-    .stat-strip {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 18px;
-      padding: 14px 8px;
-      margin: 0 14px 12px;
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      text-align: center;
-      box-shadow: 0 8px 20px rgba(25, 6, 9, 0.05);
-    }
-
-    .prog-track {
-      width: 100%;
-      height: 10px;
-      border-radius: 999px;
-      background: var(--primary-soft);
-      overflow: hidden;
-      margin: 8px 0 6px;
-    }
-    .prog-fill {
-      height: 100%;
-      border-radius: 999px;
-      background: linear-gradient(90deg, var(--primary), var(--primary-dark));
-      transition: width 0.35s ease;
-    }
-
-    .menu-link {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 13px 6px;
-      border-bottom: 1px solid var(--border);
-      font-size: 13px;
-      font-weight: 700;
-      cursor: pointer;
-    }
-    .menu-link:last-child { border-bottom: none; }
-
-    .pay-app-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 9px; margin-bottom: 12px; }
     .pay-app-btn {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 10px 12px;
       display: flex;
       align-items: center;
       gap: 10px;
-      cursor: pointer;
-      font-size: 12px;
-      font-weight: 800;
+      padding: 10px 12px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      background: var(--card);
       color: var(--text);
-      box-shadow: 0 4px 12px rgba(25, 6, 9, 0.04);
-      transition: transform 0.14s ease, border-color 0.14s ease;
+      font-weight: 800;
+      font-size: 12.5px;
+      cursor: pointer;
+      transition: transform 0.13s ease, border-color 0.15s ease;
     }
-    .pay-app-btn:hover { border-color: var(--primary); }
-    .pay-app-btn:active { transform: scale(0.97); }
+
+    .pay-app-btn:hover {
+      border-color: var(--primary);
+    }
+
+    .pay-app-btn:active {
+      transform: scale(0.97);
+    }
+
     .pay-logo-chip {
-      width: 32px;
-      height: 32px;
+      width: 34px;
+      height: 34px;
       border-radius: 10px;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      background: #FFFFFF;
-      border: 1px solid #ECECEC;
+      background: #FFF6F7;
+      border: 1px solid var(--border);
       flex-shrink: 0;
     }
 
     .qr-timer-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
+      display: inline-block;
       background: var(--primary-soft);
       color: var(--primary);
       font-size: 12px;
       font-weight: 800;
-      padding: 5px 12px;
+      padding: 4px 12px;
       border-radius: 999px;
-      margin-bottom: 10px;
+      margin-bottom: 8px;
     }
 
     .saved-method-card {
@@ -843,209 +1017,321 @@ HTML = """<!DOCTYPE html>
       border-radius: 14px;
       padding: 11px 12px;
       margin-bottom: 8px;
+      background: var(--bg);
       display: flex;
       justify-content: space-between;
       align-items: center;
       gap: 8px;
       cursor: pointer;
-      background: var(--bg);
       transition: border-color 0.15s ease, background 0.15s ease;
     }
+
     .saved-method-card.selected {
       border-color: var(--primary);
       background: var(--primary-soft);
     }
 
-    /* Polished Bottom Navigation Bar */
     .bottom-bar {
       position: fixed;
       bottom: 0;
       left: 50%;
       transform: translateX(-50%);
       width: 100%;
-      max-width: 440px;
-      height: 70px;
-      background: var(--nav-bg);
+      max-width: 480px;
+      height: 68px;
+      background: rgba(255, 255, 255, 0.96);
+      backdrop-filter: blur(12px);
       border-top: 1px solid var(--border);
       display: grid;
-      grid-template-columns: repeat(5, 1fr);
+      grid-template-columns: repeat(5, minmax(0, 1fr));
       align-items: center;
-      z-index: 45;
-      box-shadow: 0 -8px 24px rgba(25, 6, 9, 0.06);
+      z-index: 40;
+      box-shadow: 0 -6px 20px rgba(28, 20, 22, 0.06);
     }
+
     .b-tab {
-      background: none;
       border: none;
+      background: transparent;
+      color: var(--muted);
       display: flex;
       flex-direction: column;
       align-items: center;
+      justify-content: center;
       gap: 3px;
       font-size: 10.5px;
       font-weight: 700;
-      color: var(--muted);
       cursor: pointer;
-      padding: 6px 0;
-      transition: color 0.18s ease, transform 0.18s ease;
+      padding: 6px 2px;
+      transition: color 0.15s ease, transform 0.12s ease;
     }
+
+    .b-tab:active {
+      transform: scale(0.94);
+    }
+
     .b-tab .icon-pill {
-      width: 36px;
-      height: 27px;
-      border-radius: 11px;
+      width: 34px;
+      height: 26px;
+      border-radius: 999px;
       display: flex;
       align-items: center;
       justify-content: center;
-      transition: background 0.18s ease, transform 0.18s ease;
+      transition: background 0.18s ease;
     }
-    .b-tab.active { color: var(--primary); }
-    .b-tab.active .icon-pill { background: var(--primary-soft); transform: translateY(-1px); }
 
-    .b-center-wrap { display: flex; justify-content: center; }
+    .b-tab.active {
+      color: var(--primary);
+      font-weight: 800;
+    }
+
+    .b-tab.active .icon-pill {
+      background: var(--primary-soft);
+    }
+
+    .b-center-wrap {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transform: translateY(-10px);
+    }
+
     .b-center {
-      width: 60px;
-      height: 60px;
-      border-radius: 22px;
-      border: 4px solid var(--nav-bg);
-      background: linear-gradient(145deg, var(--primary), var(--primary-dark));
-      color: #FFFFFF;
+      width: 56px;
+      height: 56px;
+      border-radius: 50%;
+      border: 3px solid var(--card);
+      background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+      color: #fff;
+      box-shadow: 0 8px 18px rgba(200, 16, 46, 0.34);
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 1px;
-      margin-top: -26px;
-      box-shadow: 0 12px 24px rgba(200, 16, 46, 0.36);
-      cursor: pointer;
       font-size: 10px;
       font-weight: 800;
-      letter-spacing: 0.02em;
-      transition: transform 0.16s ease;
+      cursor: pointer;
+      transition: transform 0.14s ease;
     }
-    .b-center:active { transform: scale(0.95); }
 
-    /* Welcome & Admin Popups */
+    .b-center:active {
+      transform: scale(0.93);
+    }
+
     .popup-backdrop {
       position: fixed;
       inset: 0;
-      background: rgba(15, 4, 6, 0.68);
+      background: rgba(18, 10, 12, 0.58);
+      backdrop-filter: blur(2px);
       display: none;
       align-items: center;
       justify-content: center;
       padding: 18px;
       z-index: 80;
     }
-    .popup-backdrop.open { display: flex; }
+
+    .popup-backdrop.open {
+      display: flex;
+    }
+
     .popup-card {
       width: 100%;
       max-width: 370px;
       background: #FFFFFF;
-      color: #190609;
+      color: #1C1416;
       border-radius: 24px;
       padding: 22px 18px;
+      box-shadow: 0 20px 46px rgba(0, 0, 0, 0.28);
       text-align: center;
-      box-shadow: 0 24px 48px rgba(0, 0, 0, 0.32);
-      animation: fadeUp 0.22s ease;
+      animation: popIn 0.2s ease-out;
     }
 
-    .admin-wrap { max-width: 1080px; margin: 16px auto; padding: 0 14px 40px; display: none; }
-    .admin-wrap.open { display: block; }
-    .row-line { display: flex; justify-content: space-between; align-items: center; padding: 10px 4px; border-bottom: 1px solid var(--border); font-size: 12px; gap: 8px; }
+    .spinner-ring {
+      width: 44px;
+      height: 44px;
+      border: 4px solid #F4DCE0;
+      border-top-color: var(--primary);
+      border-radius: 50%;
+      margin: 0 auto 12px;
+      animation: spin360 0.75s linear infinite;
+    }
+
+    @keyframes spin360 {
+      to { transform: rotate(360deg); }
+    }
+
+    .check-circle {
+      width: 52px;
+      height: 52px;
+      border-radius: 50%;
+      background: #DCFCE7;
+      color: var(--green);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin: 0 auto 10px;
+      animation: popIn 0.25s ease-out;
+    }
+
+    .toast {
+      position: fixed;
+      top: 16px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-80px);
+      padding: 11px 16px;
+      border-radius: 14px;
+      color: #fff;
+      font-weight: 800;
+      font-size: 12.5px;
+      z-index: 120;
+      transition: transform 0.24s ease;
+      max-width: 92vw;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.2);
+    }
+
+    .toast.show {
+      transform: translateX(-50%) translateY(0);
+    }
+
+    .toast-green { background: var(--green); }
+    .toast-red { background: #B91C1C; }
+
+    .badge-status {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 800;
+    }
+
+    .badge-pending { background: #FEF3C7; color: #92400E; }
+    .badge-approved { background: #DCFCE7; color: #166534; }
+    .badge-rejected { background: #FEE2E2; color: #991B1B; }
+
+    .admin-wrap {
+      display: none;
+      max-width: 1040px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 14px;
+    }
+
+    .admin-wrap.open {
+      display: block;
+    }
+
+    .admin-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    @media (max-width: 760px) {
+      .admin-grid {
+        grid-template-columns: 1fr;
+      }
+      .admin-wrap {
+        padding: 10px;
+      }
+    }
+
+    .table-wrap {
+      width: 100%;
+      overflow-x: auto;
+    }
+
+    .row-line {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 9px 0;
+      border-bottom: 1px solid var(--border);
+      font-size: 12px;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .row-line:last-child {
+      border-bottom: none;
+    }
   </style>
 </head>
 <body>
 
-  <!-- TOP GREEN CLAIM TOAST -->
-  <div id="toast-green" class="top-toast green">
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6L9 17l-5-5"/></svg>
-    <span id="toast-green-msg">₹10 claimed!</span>
+  <div id="toast-green" class="toast toast-green">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><polyline points="20 6 9 17 4 12"/></svg>
+    <span id="toast-green-msg"></span>
+  </div>
+  <div id="toast-red" class="toast toast-red">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
+    <span id="toast-red-msg"></span>
   </div>
 
-  <!-- TOP RED ALERT TOAST (INSUFFICIENT BALANCE ETC.) -->
-  <div id="toast-red" class="top-toast red">
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-    <span id="toast-red-msg">Insufficient Balance</span>
+  <div class="popup-backdrop" id="submit-popup">
+    <div class="popup-card">
+      <div id="submit-spinner-box">
+        <div class="spinner-ring"></div>
+        <div style="font-size:15px;font-weight:800;">Submitting...</div>
+        <div style="font-size:12px;color:#6E585C;margin-top:4px;">Please wait while we confirm your request.</div>
+      </div>
+      <div id="submit-done-box" style="display:none;">
+        <div class="check-circle">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg>
+        </div>
+        <div id="submit-done-msg" style="font-size:15px;font-weight:800;color:#138A36;">Submitted!</div>
+      </div>
+    </div>
   </div>
 
-  <!-- SVG ICON LIBRARY -->
-  <svg style="display:none;" aria-hidden="true">
-    <symbol id="ico-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M3 10.5L12 3l9 7.5V20a1.5 1.5 0 0 1-1.5 1.5H15v-6.5H9v6.5H4.5A1.5 1.5 0 0 1 3 20v-9.5z"/>
+  <svg xmlns="http://www.w3.org/2000/svg" style="display:none;">
+    <symbol id="logo-phonepe" viewBox="0 0 36 36">
+      <rect width="36" height="36" rx="9" fill="#5F259F"/>
+      <path d="M21.5 10h-5.2a2.3 2.3 0 0 0-2.3 2.3v1.7h7.5v2.4h-7.5v6.9h2.8v-4.5h4.7a3.2 3.2 0 0 0 3.2-3.2V13.2A3.2 3.2 0 0 0 21.5 10z" fill="#fff"/>
     </symbol>
-    <symbol id="ico-income" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-      <rect x="2" y="5" width="20" height="14" rx="2.5"/>
-      <path d="M16 12h6v4h-6a2 2 0 0 1 0-4z"/>
-      <circle cx="16" cy="14" r="0.8" fill="currentColor"/>
+    <symbol id="logo-gpay" viewBox="0 0 36 36">
+      <rect width="36" height="36" rx="9" fill="#FFFFFF"/>
+      <path d="M25.6 18.2c0-.6-.1-1.2-.2-1.7H18v3.2h4.3c-.2 1-.7 1.8-1.6 2.4v2h2.6c1.5-1.4 2.3-3.4 2.3-5.9z" fill="#4285F4"/>
+      <path d="M18 26c2.1 0 3.9-.7 5.3-2l-2.6-2c-.7.5-1.6.8-2.7.8-2.1 0-3.8-1.4-4.5-3.3h-2.7v2.1A8 8 0 0 0 18 26z" fill="#34A853"/>
+      <path d="M13.5 19.5a4.8 4.8 0 0 1 0-3v-2.1h-2.7a8 8 0 0 0 0 7.2l2.7-2.1z" fill="#FBBC05"/>
+      <path d="M18 13.2c1.2 0 2.2.4 3 1.2l2.2-2.2A7.6 7.6 0 0 0 18 10a8 8 0 0 0-7.2 4.4l2.7 2.1c.7-1.9 2.4-3.3 4.5-3.3z" fill="#EA4335"/>
     </symbol>
-    <symbol id="ico-task" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M9 11.5l2.5 2.5L21 4.5"/>
-      <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
+    <symbol id="logo-paytm" viewBox="0 0 36 36">
+      <rect width="36" height="36" rx="9" fill="#002970"/>
+      <rect x="6" y="13" width="11" height="10" rx="2" fill="#00BAF2"/>
+      <text x="19" y="21" fill="#FFFFFF" font-size="8.5" font-weight="800" font-family="sans-serif">UPI</text>
     </symbol>
-    <symbol id="ico-refer" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-      <circle cx="18" cy="5" r="2.8"/>
-      <circle cx="6" cy="12" r="2.8"/>
-      <circle cx="18" cy="19" r="2.8"/>
-      <path d="M8.5 13.4l7 3.9"/>
-      <path d="M15.5 6.6l-7 4"/>
+    <symbol id="logo-bhim" viewBox="0 0 36 36">
+      <rect width="36" height="36" rx="9" fill="#FFF7ED"/>
+      <polygon points="15,9 22,18 15,27" fill="#FF671F"/>
+      <polygon points="19,9 26,18 19,27" fill="#046A38"/>
     </symbol>
-    <symbol id="ico-profile" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-      <circle cx="12" cy="7.5" r="3.8"/>
-      <path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/>
+    <symbol id="ico-withdraw-distinct" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><rect x="4" y="18" width="16" height="3" rx="1.5"/>
     </symbol>
-
-    <!-- Distinct Premium Home Quick Action Icons -->
-    <symbol id="ico-withdraw-distinct" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-      <rect x="3" y="4" width="18" height="13" rx="3"/>
-      <path d="M12 14V7"/>
-      <path d="M9 10l3-3 3 3"/>
-      <path d="M7 20h10"/>
+    <symbol id="ico-deposit-distinct" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><rect x="4" y="18" width="16" height="3" rx="1.5"/>
     </symbol>
-    <symbol id="ico-deposit-distinct" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-      <rect x="3" y="4" width="18" height="13" rx="3"/>
-      <path d="M12 7v7"/>
-      <path d="M9 11l3 3 3-3"/>
-      <path d="M7 20h10"/>
+    <symbol id="ico-online-distinct" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3 14v-2a9 9 0 0 1 18 0v2"/><rect x="2" y="13" width="4" height="6" rx="2"/><rect x="18" y="13" width="4" height="6" rx="2"/><path d="M18 19a4 4 0 0 1-4 2h-2"/>
     </symbol>
-    <symbol id="ico-online-distinct" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M4 13a8 8 0 0 1 16 0"/>
-      <rect x="2" y="13" width="4" height="6" rx="2"/>
-      <rect x="18" y="13" width="4" height="6" rx="2"/>
-      <path d="M18 19a4 4 0 0 1-4 2h-2"/>
-    </symbol>
-
-    <!-- Payment App Logos (PhonePe, Google Pay, Paytm, BHIM) -->
-    <symbol id="logo-phonepe" viewBox="0 0 32 32">
-      <rect width="32" height="32" rx="8" fill="#5F259F"/>
-      <path d="M19.5 8h-3.8c-1.8 0-3.2 1.4-3.2 3.2V13h-1.8v2.6h1.8V24h3v-8.4h2.5l.6-2.6h-3.1v-1.6c0-.5.4-.9.9-.9h2.3V8z" fill="#FFFFFF"/>
-    </symbol>
-    <symbol id="logo-gpay" viewBox="0 0 32 32">
-      <rect width="32" height="32" rx="8" fill="#FFFFFF"/>
-      <path d="M23.6 16.2c0-.6-.1-1.2-.2-1.7H16v3.2h4.3c-.2 1-.7 1.8-1.6 2.4v2h2.6c1.5-1.4 2.3-3.4 2.3-5.1z" fill="#4285F4"/>
-      <path d="M16 24c2.2 0 4-.7 5.3-2l-2.6-2c-.7.5-1.6.8-2.7.8-2.1 0-3.8-1.4-4.5-3.3H8.8v2.1C10.1 21.8 12.8 24 16 24z" fill="#34A853"/>
-      <path d="M11.5 17.5c-.2-.5-.3-1-.3-1.5s.1-1 .3-1.5v-2.1H8.8C8.3 13.5 8 14.7 8 16s.3 2.5.8 3.6l2.7-2.1z" fill="#FBBC05"/>
-      <path d="M16 11.2c1.2 0 2.3.4 3.1 1.2l2.3-2.3C20 8.8 18.2 8 16 8c-3.2 0-5.9 2.2-7.2 5.2l2.7 2.1c.7-1.9 2.4-3.3 4.5-3.3z" fill="#EA4335"/>
-    </symbol>
-    <symbol id="logo-paytm" viewBox="0 0 32 32">
-      <rect width="32" height="32" rx="8" fill="#002970"/>
-      <path d="M6 13h8.5c1.9 0 3.2 1.2 3.2 2.9 0 1.8-1.3 3-3.2 3H11v3.1H8.2V15.5h6.1c.6 0 1-.4 1-.9s-.4-.9-1-.9H6V13z" fill="#FFFFFF"/>
-      <path d="M19.5 13h2.6v3.2h3.4v2.3h-3.4V22H19.5v-3.5h-1.8v-2.3h1.8V13z" fill="#00BAF2"/>
-    </symbol>
-    <symbol id="logo-bhim" viewBox="0 0 32 32">
-      <rect width="32" height="32" rx="8" fill="#FFF7ED"/>
-      <path d="M14 7l9 9-9 9V7z" fill="#FF7900"/>
-      <path d="M10 9l7 7-7 7V9z" fill="#138808"/>
-    </symbol>
-
-    <symbol id="ico-back" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></symbol>
+    <symbol id="ico-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></symbol>
+    <symbol id="ico-income" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="20" x2="12" y2="10"/><line x1="18" y1="20" x2="18" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></symbol>
+    <symbol id="ico-task" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="ico-refer" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 19a6.5 6.5 0 0 1 13 0"/><circle cx="17.5" cy="9.5" r="2.5"/><path d="M16.5 19a5 5 0 0 1 5-4.5"/></symbol>
+    <symbol id="ico-profile" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 20a8 8 0 0 1 16 0"/></symbol>
+    <symbol id="ico-back" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></symbol>
     <symbol id="ico-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
     <symbol id="ico-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></symbol>
   </svg>
 
-  <!-- ADVANCED REGISTER / LOGIN PAGE -->
   <div id="auth-screen" class="auth-page">
     <div class="auth-scrim"></div>
     <div class="auth-sheet">
       <img src="{{ cfg.logo_url }}" onerror="this.src='{{ fallback }}'" class="auth-logo" alt="Logo" />
       <h1 style="text-align:center;font-size:22px;font-weight:800;">{{ cfg.site_name }}</h1>
-      <p style="text-align:center;font-size:12px;color:#6B5357;margin:4px 0 14px;">Classic rewards &amp; member access</p>
+      <p style="text-align:center;font-size:12px;color:#6E585C;margin:4px 0 14px;">Classic rewards &amp; permanent member access</p>
 
       <div class="mode-switch">
         <button type="button" class="mode-tab active" id="tab-reg-mode" onclick="setAuthMode('register')">Register</button>
@@ -1069,48 +1355,65 @@ HTML = """<!DOCTYPE html>
           <input class="inp" style="background:#FFF8F9;border-color:#F1CFD5;" id="a-ref" placeholder="Enter invite code if you have one" />
         </div>
 
-        <label style="display:flex;align-items:center;gap:7px;font-size:12px;font-weight:600;color:#4B383C;margin-bottom:14px;">
-          <input type="checkbox" id="a-rem" checked /> Keep me signed in
-        </label>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;gap:8px;">
+          <label style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:#4B383C;">
+            <input type="checkbox" id="a-rem" checked /> Keep me signed in
+          </label>
+          <button type="button" onclick="openForgotPopup()" style="background:none;border:none;font-size:12px;font-weight:800;color:#C8102E;cursor:pointer;">Forgot Password?</button>
+        </div>
 
         <button type="submit" class="btn btn-red" style="width:100%;" id="a-submit">Create Account</button>
       </form>
 
       <div style="margin-top:14px;text-align:center;">
-        <button type="button" onclick="openAdminScreen()" style="background:none;border:none;font-size:11px;font-weight:700;color:#6B5357;cursor:pointer;text-decoration:underline;">Admin Sign In</button>
+        <button type="button" onclick="openAdminScreen()" style="background:none;border:none;font-size:11px;font-weight:700;color:#6E585C;cursor:pointer;text-decoration:underline;">Admin Sign In</button>
       </div>
     </div>
   </div>
 
-  <!-- MAIN USER APP -->
-  <div class="shell" id="main-shell" style="display:none;">
+  <div class="popup-backdrop" id="forgot-popup">
+    <div class="popup-card" style="text-align:left;">
+      <h3 style="font-size:18px;font-weight:800;margin-bottom:4px;">Reset Password</h3>
+      <p style="font-size:11.5px;color:#6E585C;margin-bottom:12px;">Enter your registered mobile number and set a new password (8+ chars, 1 number).</p>
+      <label class="lbl">Registered Mobile Number</label>
+      <input class="inp" id="fp-mobile" placeholder="10-digit mobile number" />
+      <label class="lbl">New Password</label>
+      <input class="inp" type="password" id="fp-new-pass" placeholder="New password" />
+      <label class="lbl">Confirm New Password</label>
+      <input class="inp" type="password" id="fp-c-pass" placeholder="Confirm new password" />
+      <div class="grid-2">
+        <button type="button" class="btn btn-red" onclick="submitForgotPassword()">Reset Password</button>
+        <button type="button" class="btn btn-soft" onclick="closePopup('forgot-popup')">Close</button>
+      </div>
+    </div>
+  </div>
 
-    <!-- 1. HOME -->
+  <div class="shell" id="main-shell" style="display:none;">
     <section id="page-home" class="page active">
       <div class="home-top-red-bar">
         <div class="home-user-meta">
           <div class="home-user-name" id="home-bar-name">Member</div>
           <div class="home-user-bal" id="home-bar-bal">Available Fund: ₹0</div>
         </div>
-        <img id="home-bar-pfp" src="{{ fallback }}" onerror="this.src='{{ fallback }}'" class="home-pfp" onclick="goTab('profile')" alt="Profile" />
+        <img id="home-bar-pfp" src="{{ fallback }}" onerror="this.src='{{ fallback }}'" class="home-pfp" onclick="goTab('profile', true)" alt="Profile" />
       </div>
 
       <div class="hero-slider" id="hero-slider"></div>
 
       <div class="grid-3">
-        <div class="premium-tile" onclick="openSubpage('page-withdraw')">
+        <div class="premium-tile" onclick="openSubpage('page-withdraw', true)">
           <div class="premium-icon-ring" style="background:linear-gradient(135deg,var(--primary-soft),#FFD2DA);color:var(--primary);">
             <svg width="22" height="22"><use href="#ico-withdraw-distinct"/></svg>
           </div>
           <span style="font-size:12px;font-weight:800;">Withdrawal</span>
         </div>
-        <div class="premium-tile" onclick="openSubpage('page-recharge')">
+        <div class="premium-tile" onclick="openSubpage('page-recharge', true)">
           <div class="premium-icon-ring" style="background:linear-gradient(135deg,#DCFCE7,#BBF7D0);color:var(--green);">
             <svg width="22" height="22"><use href="#ico-deposit-distinct"/></svg>
           </div>
           <span style="font-size:12px;font-weight:800;">Deposit</span>
         </div>
-        <div class="premium-tile" onclick="openSubpage('page-support')">
+        <div class="premium-tile" onclick="openSubpage('page-support', true)">
           <div class="premium-icon-ring" style="background:linear-gradient(135deg,#DBEAFE,#BFDBFE);color:var(--blue);">
             <svg width="22" height="22"><use href="#ico-online-distinct"/></svg>
           </div>
@@ -1128,7 +1431,6 @@ HTML = """<!DOCTYPE html>
       <div id="plans-list"></div>
     </section>
 
-    <!-- 2. INCOME -->
     <section id="page-income" class="page" style="padding:0;">
       <div class="hero-banner-top">
         <h2 style="font-size:20px;font-weight:800;">Income &amp; Holdings</h2>
@@ -1146,7 +1448,6 @@ HTML = """<!DOCTYPE html>
       </div>
     </section>
 
-    <!-- 3. TASK (SINGLE COMPLETE TASK BUTTON USING CONFIGURED URL ONLY) -->
     <section id="page-task" class="page">
       <div class="grid-2">
         <div class="card"><div style="font-size:11px;color:var(--muted);font-weight:700;">Task Completed</div><div id="t-done" style="font-size:21px;font-weight:800;color:var(--blue);margin-top:2px;">0</div></div>
@@ -1155,7 +1456,6 @@ HTML = """<!DOCTYPE html>
       <div id="tasks-list"></div>
     </section>
 
-    <!-- 4. REFER -->
     <section id="page-refer" class="page" style="padding:0;">
       <div class="hero-banner-top">
         <h2 style="font-size:20px;font-weight:800;">Refer &amp; Earn</h2>
@@ -1193,18 +1493,17 @@ HTML = """<!DOCTYPE html>
       </div>
     </section>
 
-    <!-- 5. PROFILE -->
     <section id="page-profile" class="page" style="padding:0;">
       <div class="hero-banner-top" style="position:relative;">
-        <button type="button" onclick="openSubpage('page-settings')" aria-label="Settings" style="position:absolute;top:16px;right:14px;width:36px;height:36px;border-radius:12px;border:none;background:rgba(255,255,255,0.22);color:#fff;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;">
+        <button type="button" onclick="openSubpage('page-settings', true)" aria-label="Settings" style="position:absolute;top:16px;right:14px;width:36px;height:36px;border-radius:12px;border:none;background:rgba(255,255,255,0.22);color:#fff;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;">
           <svg width="18" height="18"><use href="#ico-gear"/></svg>
         </button>
         <h2 style="font-size:20px;font-weight:800;">Profile</h2>
       </div>
 
       <div class="card" style="margin:0 14px 12px;display:flex;align-items:center;gap:12px;">
-        <img id="p-avatar" src="{{ fallback }}" onerror="this.src='{{ fallback }}'" style="width:60px;height:60px;border-radius:50%;object-fit:cover;border:2px solid var(--primary);flex-shrink:0;" />
-        <div>
+        <img id="p-avatar" src="{{ fallback }}" onerror="this.src='{{ fallback }}'" style="width:60px;height:60px;border-radius:50%;object-fit:contain;background:var(--bg);border:2px solid var(--primary);flex-shrink:0;" />
+        <div style="min-width:0;">
           <div id="p-name" style="font-size:16px;font-weight:800;"></div>
           <div id="p-uid" style="font-size:11px;color:var(--muted);font-weight:600;"></div>
           <span style="display:inline-block;margin-top:5px;background:var(--primary-soft);color:var(--primary);font-size:11px;font-weight:800;padding:2px 9px;border-radius:999px;">Member Active</span>
@@ -1217,24 +1516,23 @@ HTML = """<!DOCTYPE html>
       </div>
 
       <div class="grid-2" style="padding:0 14px;margin-bottom:12px;">
-        <button type="button" class="btn btn-red" onclick="openSubpage('page-withdraw')">Withdrawal</button>
-        <button type="button" class="btn btn-green" onclick="openSubpage('page-recharge')">Recharge</button>
+        <button type="button" class="btn btn-red" onclick="openSubpage('page-withdraw', true)">Withdrawal</button>
+        <button type="button" class="btn btn-green" onclick="openSubpage('page-recharge', true)">Recharge</button>
       </div>
 
       <div class="card" style="margin:0 14px 14px;">
-        <div class="menu-link" onclick="openSubpage('page-rec-history')"><span>Recharge History</span><svg width="16" height="16"><use href="#ico-chevron"/></svg></div>
-        <div class="menu-link" onclick="openSubpage('page-wd-history')"><span>Withdrawal History</span><svg width="16" height="16"><use href="#ico-chevron"/></svg></div>
-        <div class="menu-link" onclick="openSubpage('page-support')"><span>Support</span><svg width="16" height="16"><use href="#ico-chevron"/></svg></div>
-        <div class="menu-link" onclick="openSubpage('page-bonus')"><span>Daily Bonus (₹{{ cfg.daily_bonus_amount }})</span><svg width="16" height="16"><use href="#ico-chevron"/></svg></div>
-        <div class="menu-link" onclick="openSubpage('page-gift')"><span>Gift Codes</span><svg width="16" height="16"><use href="#ico-chevron"/></svg></div>
+        <div class="menu-link" onclick="openSubpage('page-rec-history', true)"><span>Recharge History</span><svg width="16" height="16"><use href="#ico-chevron"/></svg></div>
+        <div class="menu-link" onclick="openSubpage('page-wd-history', true)"><span>Withdrawal History</span><svg width="16" height="16"><use href="#ico-chevron"/></svg></div>
+        <div class="menu-link" onclick="openSubpage('page-support', true)"><span>Support</span><svg width="16" height="16"><use href="#ico-chevron"/></svg></div>
+        <div class="menu-link" onclick="openSubpage('page-bonus', true)"><span>Daily Bonus (₹{{ cfg.daily_bonus_amount }})</span><svg width="16" height="16"><use href="#ico-chevron"/></svg></div>
+        <div class="menu-link" onclick="openSubpage('page-gift', true)"><span>Gift Codes</span><svg width="16" height="16"><use href="#ico-chevron"/></svg></div>
         <div class="menu-link" style="color:var(--primary);" onclick="logoutNow()"><span>Logout</span><svg width="16" height="16"><use href="#ico-chevron"/></svg></div>
       </div>
     </section>
 
-    <!-- SEPARATE PAGE: RECHARGE (CLEAR UPI APP REDIRECT + SEPARATE QR CODE OPTION WITH 10-MIN TIMER) -->
     <section id="page-recharge" class="page">
       <div class="sub-topbar">
-        <button type="button" class="back-btn" onclick="goTab('home')"><svg width="18" height="18"><use href="#ico-back"/></svg></button>
+        <button type="button" class="back-btn" onclick="goBackOrHome()"><svg width="18" height="18"><use href="#ico-back"/></svg></button>
         <h2 style="font-size:19px;font-weight:800;">Recharge Fund</h2>
       </div>
 
@@ -1292,20 +1590,19 @@ HTML = """<!DOCTYPE html>
         <div style="font-size:13px;font-weight:800;margin-bottom:2px;">Payee: Kit Kat</div>
         <div style="font-size:11px;color:var(--muted);margin-bottom:10px;">UPI ID: {{ cfg.upi_id }} · Amount: ₹<span id="qr-display-amt">0</span></div>
 
-        <img id="qr-code-image" src="" alt="Payment QR" style="width:184px;height:184px;margin:0 auto 12px;display:block;border-radius:14px;border:1px solid var(--border);padding:8px;background:#fff;" />
+        <img id="qr-code-image" src="" alt="Payment QR" style="width:184px;height:184px;margin:0 auto 12px;display:block;border-radius:14px;border:1px solid var(--border);padding:8px;background:#fff;object-fit:contain;" />
 
         <button type="button" class="btn btn-soft" style="width:100%;margin-bottom:14px;" onclick="generateQrStep()">Generate Another QR Code</button>
 
         <label class="lbl" style="text-align:left;">Submit Your UTR Number After Payment</label>
         <input class="inp" id="rec-utr-inp" placeholder="Enter 12-digit UTR / Reference ID" />
-        <button type="button" class="btn btn-green" style="width:100%;" onclick="submitPaymentUtr()">Submit Payment</button>
+        <button type="button" class="btn btn-green" style="width:100%;" onclick="submitPaymentUtr()">Recharge Submitted</button>
       </div>
     </section>
 
-    <!-- SEPARATE PAGE: REFINED WITHDRAWAL -->
     <section id="page-withdraw" class="page">
       <div class="sub-topbar">
-        <button type="button" class="back-btn" onclick="goTab('home')"><svg width="18" height="18"><use href="#ico-back"/></svg></button>
+        <button type="button" class="back-btn" onclick="goBackOrHome()"><svg width="18" height="18"><use href="#ico-back"/></svg></button>
         <h2 style="font-size:19px;font-weight:800;">Withdrawal</h2>
       </div>
 
@@ -1324,7 +1621,11 @@ HTML = """<!DOCTYPE html>
       </div>
 
       <div class="card">
-        <h3 style="font-size:14px;font-weight:800;margin-bottom:8px;">Add New Payment Method</h3>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <h3 style="font-size:14px;font-weight:800;" id="pm-form-title">Add Payment Method</h3>
+          <button type="button" id="pm-cancel-edit" onclick="cancelEditPaymentMethod()" style="display:none;background:none;border:none;color:var(--primary);font-size:11px;font-weight:800;cursor:pointer;">Cancel Edit</button>
+        </div>
+        <input type="hidden" id="pm-edit-id" value="" />
         <label class="lbl">Method Type</label>
         <select class="sel" id="pm-type" onchange="switchPayMethodInputs()">
           <option value="upi">UPI ID &amp; Holder Name</option>
@@ -1347,25 +1648,30 @@ HTML = """<!DOCTYPE html>
           <input class="inp" id="pm-bank-ifsc" placeholder="e.g. HDFC0001234" />
         </div>
 
-        <button type="button" class="btn btn-soft" style="width:100%;" onclick="addPaymentMethod()">Save Payment Method</button>
+        <button type="button" class="btn btn-soft" style="width:100%;" id="pm-save-btn" onclick="savePaymentMethodForm()">Save Payment Method</button>
       </div>
 
       <div class="card">
-        <h3 style="font-size:14px;font-weight:800;margin-bottom:8px;">Request Payout</h3>
+        <h3 style="font-size:14px;font-weight:800;margin-bottom:8px;">Withdrawal Request</h3>
+        <div style="font-size:11.5px;color:var(--muted);margin-bottom:8px;" id="wd-selected-summary">Selected Method: None</div>
         <label class="lbl">Withdrawal Amount (₹)</label>
         <input class="inp" type="number" id="wd-amt-inp" placeholder="Minimum ₹{{ cfg.min_withdrawal }}" />
-        <button type="button" class="btn btn-red" style="width:100%;" onclick="confirmWithdraw()">Withdraw Now</button>
+        <button type="button" class="btn btn-red" style="width:100%;" onclick="confirmWithdraw()">Submit Withdrawal Request</button>
+      </div>
+
+      <div class="card">
+        <h3 style="font-size:14px;font-weight:800;margin-bottom:8px;">Withdrawal Status &amp; History</h3>
+        <div id="wd-inline-history"></div>
       </div>
     </section>
 
-    <!-- SEPARATE PAGE: DAILY BONUS -->
     <section id="page-bonus" class="page">
       <div class="sub-topbar">
-        <button type="button" class="back-btn" onclick="goTab('profile')"><svg width="18" height="18"><use href="#ico-back"/></svg></button>
+        <button type="button" class="back-btn" onclick="goBackOrHome()"><svg width="18" height="18"><use href="#ico-back"/></svg></button>
         <h2 style="font-size:19px;font-weight:800;">Daily Bonus</h2>
       </div>
       <div class="card" style="padding:0;overflow:hidden;">
-        <img src="{{ cfg.bonus_banner_url }}" onerror="this.src='{{ fallback }}'" style="width:100%;height:155px;object-fit:cover;display:block;" />
+        <img src="{{ cfg.bonus_banner_url }}" onerror="this.src='{{ fallback }}'" style="width:100%;max-height:180px;object-fit:contain;background:var(--bg);display:block;" />
         <div style="padding:15px;">
           <div style="font-size:16px;font-weight:800;">Daily Reward: ₹{{ cfg.daily_bonus_amount }}</div>
           <p style="font-size:12px;color:var(--muted);margin:4px 0 12px;">Claim your daily reward once every 24 hours.</p>
@@ -1378,17 +1684,16 @@ HTML = """<!DOCTYPE html>
       </div>
     </section>
 
-    <!-- SEPARATE PAGE: GIFT CODES -->
     <section id="page-gift" class="page">
       <div class="sub-topbar">
-        <button type="button" class="back-btn" onclick="goTab('profile')"><svg width="18" height="18"><use href="#ico-back"/></svg></button>
+        <button type="button" class="back-btn" onclick="goBackOrHome()"><svg width="18" height="18"><use href="#ico-back"/></svg></button>
         <h2 style="font-size:19px;font-weight:800;">Gift Codes</h2>
       </div>
       <div class="card">
         <label class="lbl">Enter Gift Code</label>
         <input class="inp" id="gift-code-field" placeholder="Enter gift code" />
         <button type="button" class="btn btn-red" style="width:100%;margin-bottom:10px;" onclick="doGiftClaim()">Submit Gift Code</button>
-        <a class="btn btn-blue" style="width:100%;" href="{{ cfg.gift_channel_url }}" target="_blank">Join Gift Code Channel</a>
+        <a class="btn btn-blue" style="width:100%;" href="{{ cfg.gift_channel_url }}" target="_blank" rel="noopener noreferrer">Join Gift Code Channel</a>
       </div>
       <div class="card">
         <h3 style="font-size:14px;font-weight:800;margin-bottom:6px;">Redeemed History</h3>
@@ -1396,41 +1701,37 @@ HTML = """<!DOCTYPE html>
       </div>
     </section>
 
-    <!-- SEPARATE PAGE: SUPPORT -->
     <section id="page-support" class="page">
       <div class="sub-topbar">
-        <button type="button" class="back-btn" onclick="goTab('home')"><svg width="18" height="18"><use href="#ico-back"/></svg></button>
+        <button type="button" class="back-btn" onclick="goBackOrHome()"><svg width="18" height="18"><use href="#ico-back"/></svg></button>
         <h2 style="font-size:19px;font-weight:800;">Support</h2>
       </div>
       <div class="card">
         <h3 style="font-size:16px;font-weight:800;margin-bottom:6px;">Need Assistance?</h3>
         <p style="font-size:13px;color:var(--muted);margin-bottom:14px;">Connect directly with our official Telegram chat support for recharge, withdrawal, or account help.</p>
-        <a class="btn btn-blue" style="width:100%;" href="{{ cfg.telegram_support_url }}" target="_blank">Chat Support</a>
+        <a class="btn btn-blue" style="width:100%;" href="{{ cfg.telegram_support_url }}" target="_blank" rel="noopener noreferrer">Chat Support</a>
       </div>
     </section>
 
-    <!-- SEPARATE PAGE: RECHARGE HISTORY -->
     <section id="page-rec-history" class="page">
       <div class="sub-topbar">
-        <button type="button" class="back-btn" onclick="goTab('profile')"><svg width="18" height="18"><use href="#ico-back"/></svg></button>
+        <button type="button" class="back-btn" onclick="goBackOrHome()"><svg width="18" height="18"><use href="#ico-back"/></svg></button>
         <h2 style="font-size:19px;font-weight:800;">Recharge History</h2>
       </div>
       <div class="card" id="rec-history-box"></div>
     </section>
 
-    <!-- SEPARATE PAGE: WITHDRAWAL HISTORY -->
     <section id="page-wd-history" class="page">
       <div class="sub-topbar">
-        <button type="button" class="back-btn" onclick="goTab('profile')"><svg width="18" height="18"><use href="#ico-back"/></svg></button>
+        <button type="button" class="back-btn" onclick="goBackOrHome()"><svg width="18" height="18"><use href="#ico-back"/></svg></button>
         <h2 style="font-size:19px;font-weight:800;">Withdrawal History</h2>
       </div>
       <div class="card" id="wd-history-box"></div>
     </section>
 
-    <!-- SEPARATE PAGE: ACCOUNT SETTINGS -->
     <section id="page-settings" class="page">
       <div class="sub-topbar">
-        <button type="button" class="back-btn" onclick="goTab('profile')"><svg width="18" height="18"><use href="#ico-back"/></svg></button>
+        <button type="button" class="back-btn" onclick="goBackOrHome()"><svg width="18" height="18"><use href="#ico-back"/></svg></button>
         <h2 style="font-size:19px;font-weight:800;">Account Settings</h2>
       </div>
 
@@ -1452,38 +1753,36 @@ HTML = """<!DOCTYPE html>
       </div>
     </section>
 
-    <!-- POLISHED 5-SECTION BOTTOM BAR -->
-    <nav class="bottom-bar">
-      <button type="button" class="b-tab active" id="tab-home" onclick="goTab('home')">
+    <nav class="bottom-bar" aria-label="Primary Navigation">
+      <button type="button" class="b-tab active" id="tab-home" onclick="goTab('home', true)">
         <span class="icon-pill"><svg width="19" height="19"><use href="#ico-home"/></svg></span>
         <span>Home</span>
       </button>
-      <button type="button" class="b-tab" id="tab-income" onclick="goTab('income')">
+      <button type="button" class="b-tab" id="tab-income" onclick="goTab('income', true)">
         <span class="icon-pill"><svg width="19" height="19"><use href="#ico-income"/></svg></span>
         <span>Income</span>
       </button>
       <div class="b-center-wrap">
-        <button type="button" class="b-center" onclick="goTab('task')">
+        <button type="button" class="b-center" onclick="goTab('task', true)">
           <svg width="21" height="21"><use href="#ico-task"/></svg>
           <span>Task</span>
         </button>
       </div>
-      <button type="button" class="b-tab" id="tab-refer" onclick="goTab('refer')">
+      <button type="button" class="b-tab" id="tab-refer" onclick="goTab('refer', true)">
         <span class="icon-pill"><svg width="19" height="19"><use href="#ico-refer"/></svg></span>
         <span>Refer</span>
       </button>
-      <button type="button" class="b-tab" id="tab-profile" onclick="goTab('profile')">
+      <button type="button" class="b-tab" id="tab-profile" onclick="goTab('profile', true)">
         <span class="icon-pill"><svg width="19" height="19"><use href="#ico-profile"/></svg></span>
         <span>Profile</span>
       </button>
     </nav>
   </div>
 
-  <!-- WELCOME POPUP (SHOWN ON EVERY WEB ENTRY WHEN LOGGED IN) -->
   <div class="popup-backdrop" id="welcome-popup">
     <div class="popup-card">
       <img src="{{ cfg.logo_url }}" onerror="this.src='{{ fallback }}'" class="auth-logo" alt="Logo" />
-      <div style="font-size:12px;color:#6B5357;font-weight:600;">Welcome to</div>
+      <div style="font-size:12px;color:#6E585C;font-weight:600;">Welcome to</div>
       <div style="font-size:22px;font-weight:800;color:#C8102E;margin-top:2px;">{{ cfg.site_name }}</div>
       <div style="background:#FFF2F4;border:1px solid #F3D2D7;border-radius:16px;padding:13px;margin:14px 0 18px;text-align:left;font-size:13px;line-height:1.75;">
         <div>• Minimum Deposit Amount: <b>₹{{ cfg.min_deposit }}</b></div>
@@ -1493,7 +1792,6 @@ HTML = """<!DOCTYPE html>
     </div>
   </div>
 
-  <!-- ADMIN LOGIN POPUP -->
   <div class="popup-backdrop" id="admin-auth-popup">
     <div class="popup-card" style="text-align:left;">
       <h3 style="font-size:18px;font-weight:800;margin-bottom:10px;">Admin Sign In</h3>
@@ -1508,14 +1806,13 @@ HTML = """<!DOCTYPE html>
     </div>
   </div>
 
-  <!-- ADMIN FULL PANEL -->
   <div class="admin-wrap" id="admin-panel">
-    <div class="card" style="display:flex;justify-content:space-between;align-items:center;">
+    <div class="card" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
       <h2 style="font-size:20px;font-weight:800;color:var(--primary);">Admin Panel — Live Control</h2>
-      <button type="button" class="btn btn-soft" onclick="closeAdminPanel()">Back</button>
+      <button type="button" class="btn btn-soft" onclick="closeAdminPanel()">Back to App</button>
     </div>
 
-    <div class="grid-2">
+    <div class="admin-grid">
       <div class="card">
         <h3 style="font-size:15px;font-weight:800;margin-bottom:10px;">Theme, Site &amp; Payment Settings</h3>
         <label class="lbl">Website Name</label>
@@ -1547,6 +1844,7 @@ HTML = """<!DOCTYPE html>
       <div class="card">
         <h3 style="font-size:15px;font-weight:800;margin-bottom:10px;">Add Plan, Task &amp; Gift Code</h3>
         <input class="inp" id="ad-p-title" placeholder="Plan Name" />
+        <input class="inp" id="ad-p-desc" placeholder="Short Plan Description" />
         <input class="inp" id="ad-p-img" value="{{ img.normal_plan_1 }}" placeholder="Plan Image URL" />
         <select class="sel" id="ad-p-cat"><option value="normal">Normal Product</option><option value="vip">VIP Product</option></select>
         <div class="grid-2">
@@ -1572,9 +1870,20 @@ HTML = """<!DOCTYPE html>
       </div>
     </div>
 
-    <div class="grid-2">
-      <div class="card"><h3 style="font-size:14px;font-weight:800;margin-bottom:8px;">Withdrawal Requests</h3><div id="ad-wd-rows"></div></div>
-      <div class="card"><h3 style="font-size:14px;font-weight:800;margin-bottom:8px;">Registered Users</h3><div id="ad-user-rows"></div></div>
+    <div class="admin-grid">
+      <div class="card">
+        <h3 style="font-size:14px;font-weight:800;margin-bottom:8px;">Pending &amp; Recent Recharges</h3>
+        <div class="table-wrap" id="ad-rec-rows"></div>
+      </div>
+      <div class="card">
+        <h3 style="font-size:14px;font-weight:800;margin-bottom:8px;">Withdrawal Requests</h3>
+        <div class="table-wrap" id="ad-wd-rows"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3 style="font-size:14px;font-weight:800;margin-bottom:8px;">Registered Users</h3>
+      <div class="table-wrap" id="ad-user-rows"></div>
     </div>
   </div>
 
@@ -1593,7 +1902,9 @@ HTML = """<!DOCTYPE html>
       planCat: "normal",
       slideIdx: 0,
       qrTimerInterval: null,
-      qrSecondsLeft: 600
+      qrSecondsLeft: 600,
+      currentView: "page-home",
+      submitting: false
     };
 
     function showGreenToast(msg) {
@@ -1610,6 +1921,71 @@ HTML = """<!DOCTYPE html>
       setTimeout(() => el.classList.remove("show"), 3200);
     }
 
+    async function runWithSubmitPopup(asyncAction, successText) {
+      if (APP.submitting) return null;
+      APP.submitting = true;
+      const backdrop = document.getElementById("submit-popup");
+      const spinBox = document.getElementById("submit-spinner-box");
+      const doneBox = document.getElementById("submit-done-box");
+      spinBox.style.display = "block";
+      doneBox.style.display = "none";
+      backdrop.classList.add("open");
+
+      try {
+        const result = await asyncAction();
+        if (!result || !result.ok) {
+          backdrop.classList.remove("open");
+          showRedToast((result && result.error) || "Action failed.");
+          return null;
+        }
+        spinBox.style.display = "none";
+        document.getElementById("submit-done-msg").textContent = successText || "Submitted!";
+        doneBox.style.display = "block";
+        await new Promise((r) => setTimeout(r, 750));
+        backdrop.classList.remove("open");
+        return result;
+      } catch (err) {
+        backdrop.classList.remove("open");
+        showRedToast("Network error. Please try again.");
+        return null;
+      } finally {
+        APP.submitting = false;
+      }
+    }
+
+    function applyViewDom(viewId) {
+      const target = document.getElementById(viewId);
+      if (!target) return;
+      APP.currentView = viewId;
+      document.querySelectorAll(".page").forEach((p) => p.classList.remove("active"));
+      target.classList.add("active");
+
+      const baseTab = viewId.replace(/^page-/, "");
+      document.querySelectorAll(".b-tab").forEach((b) => b.classList.remove("active"));
+      const navBtn = document.getElementById("tab-" + baseTab);
+      if (navBtn) navBtn.classList.add("active");
+    }
+
+    function pushViewState(viewId) {
+      try {
+        history.pushState({ viewId }, "", "#" + viewId);
+      } catch (_) {}
+    }
+
+    window.addEventListener("popstate", (e) => {
+      if (!APP.user) return;
+      const vid = (e.state && e.state.viewId) || "page-home";
+      applyViewDom(vid);
+    });
+
+    function goBackOrHome() {
+      if (window.history.length > 1) {
+        history.back();
+      } else {
+        applyViewDom("page-home");
+      }
+    }
+
     function init() {
       renderSlider();
       renderPlans();
@@ -1619,7 +1995,7 @@ HTML = """<!DOCTYPE html>
           APP.slideIdx = (APP.slideIdx + 1) % APP.banners.length;
           renderSlider();
         }
-      }, 3400);
+      }, 3600);
       setInterval(() => {
         const c = document.getElementById("inc-clock");
         if (c) c.textContent = new Date().toTimeString().slice(0, 8);
@@ -1642,33 +2018,70 @@ HTML = """<!DOCTYPE html>
       e.preventDefault();
       const err = document.getElementById("auth-err");
       err.style.display = "none";
-      const url = APP.authMode === "register" ? "/api/register" : "/api/login";
-      const res = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          mobile: document.getElementById("a-mobile").value,
-          password: document.getElementById("a-pass").value,
-          confirm_password: document.getElementById("a-cpass").value,
-          referral_code: document.getElementById("a-ref").value,
-          remember: document.getElementById("a-rem").checked
-        })
-      });
-      const data = await res.json();
-      if (!data.ok) {
-        err.textContent = data.error;
-        err.style.display = "block";
+      const isReg = APP.authMode === "register";
+      const url = isReg ? "/api/register" : "/api/login";
+
+      const data = await runWithSubmitPopup(async () => {
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            mobile: document.getElementById("a-mobile").value,
+            password: document.getElementById("a-pass").value,
+            confirm_password: document.getElementById("a-cpass").value,
+            referral_code: document.getElementById("a-ref").value,
+            remember: document.getElementById("a-rem").checked
+          })
+        });
+        return await res.json();
+      }, isReg ? "Account registered!" : "Signed in!");
+
+      if (!data || !data.ok) {
+        if (data && data.error) {
+          err.textContent = data.error;
+          err.style.display = "block";
+        }
         return;
       }
       APP.user = data.user;
       openMainShell(true);
     });
 
+    function openForgotPopup() {
+      const m = document.getElementById("a-mobile").value.trim();
+      if (m) document.getElementById("fp-mobile").value = m;
+      document.getElementById("forgot-popup").classList.add("open");
+    }
+
+    async function submitForgotPassword() {
+      const data = await runWithSubmitPopup(async () => {
+        const res = await fetch("/api/auth/reset-password", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            mobile: document.getElementById("fp-mobile").value,
+            new_password: document.getElementById("fp-new-pass").value,
+            confirm_password: document.getElementById("fp-c-pass").value
+          })
+        });
+        return await res.json();
+      }, "Password reset complete!");
+
+      if (data && data.ok) {
+        closePopup("forgot-popup");
+        document.getElementById("fp-new-pass").value = "";
+        document.getElementById("fp-c-pass").value = "";
+        setAuthMode("login");
+        showGreenToast("Password updated. Please sign in.");
+      }
+    }
+
     function openMainShell(showWelcome) {
       document.getElementById("auth-screen").style.display = "none";
       document.getElementById("admin-panel").classList.remove("open");
       document.getElementById("main-shell").style.display = "block";
-      goTab("home");
+      try { history.replaceState({ viewId: "page-home" }, "", "#page-home"); } catch (_) {}
+      applyViewDom("page-home");
       syncUI();
       if (showWelcome) {
         document.getElementById("welcome-popup").classList.add("open");
@@ -1679,15 +2092,13 @@ HTML = """<!DOCTYPE html>
       document.getElementById("welcome-popup").classList.remove("open");
     }
 
-    function goTab(tabName) {
-      document.querySelectorAll(".page").forEach((p) => p.classList.remove("active"));
-      document.getElementById("page-" + tabName).classList.add("active");
-      document.querySelectorAll(".b-tab").forEach((b) => b.classList.remove("active"));
-      const activeNav = document.getElementById("tab-" + tabName);
-      if (activeNav) activeNav.classList.add("active");
+    function goTab(tabName, push = false) {
+      const vid = "page-" + tabName;
+      if (push && APP.currentView !== vid) pushViewState(vid);
+      applyViewDom(vid);
     }
 
-    function openSubpage(pageId) {
+    function openSubpage(pageId, push = false) {
       if (pageId === "page-recharge") {
         setRechargeAmount(APP.minDep);
         document.getElementById("qr-wait-card").style.display = "none";
@@ -1696,8 +2107,8 @@ HTML = """<!DOCTYPE html>
       if (pageId === "page-withdraw") {
         switchPayMethodInputs();
       }
-      document.querySelectorAll(".page").forEach((p) => p.classList.remove("active"));
-      document.getElementById(pageId).classList.add("active");
+      if (push && APP.currentView !== pageId) pushViewState(pageId);
+      applyViewDom(pageId);
     }
 
     function renderSlider() {
@@ -1722,7 +2133,8 @@ HTML = """<!DOCTYPE html>
       const items = APP.plans.filter((p) => p.category === APP.planCat);
       document.getElementById("plans-list").innerHTML = items.map((p) => `
         <div class="plan-item">
-          <div style="font-size:15px;font-weight:800;margin-bottom:9px;">${p.title}</div>
+          <div style="font-size:15px;font-weight:800;margin-bottom:3px;">${p.title}</div>
+          <div style="font-size:11.5px;color:var(--muted);margin-bottom:9px;">${p.description || ""}</div>
           <div class="plan-grid">
             <div class="plan-thumb">
               <img src="${p.image_url}" onerror="this.src='{{ fallback }}'" alt="${p.title}" />
@@ -1730,9 +2142,9 @@ HTML = """<!DOCTYPE html>
             </div>
             <div>
               <div class="metric-row"><span>Price</span><span>₹${p.price}</span></div>
-              <div class="metric-row"><span>Per day income</span><span>₹${p.daily_income}</span></div>
-              <div class="metric-row"><span>Total</span><span>₹${p.total_income}</span></div>
-              <div class="metric-row"><span>End day</span><span style="color:var(--text);">${p.end_days} day</span></div>
+              <div class="metric-row"><span>Per day rate</span><span>₹${p.daily_income}</span></div>
+              <div class="metric-row"><span>Cycle total</span><span>₹${p.total_income}</span></div>
+              <div class="metric-row"><span>Duration</span><span style="color:var(--text);">${p.end_days} day</span></div>
             </div>
           </div>
           <button type="button" class="btn btn-red" style="width:100%;margin-top:11px;" onclick="buyPlan(${p.id})">Buy Now</button>
@@ -1744,12 +2156,12 @@ HTML = """<!DOCTYPE html>
       const res = await fetch("/api/buy-plan/" + id, { method: "POST" });
       const data = await res.json();
       if (!data.ok) {
-        showRedToast("Insufficient Balance");
+        showRedToast(data.error === "Insufficient Balance" ? "Insufficient Balance" : (data.error || "Insufficient Balance"));
         return;
       }
       APP.user = data.user;
       syncUI();
-      showGreenToast("Plan purchased & daily income credited!");
+      showGreenToast("Plan added to your holdings!");
     }
 
     function renderTasks() {
@@ -1759,14 +2171,14 @@ HTML = """<!DOCTYPE html>
         return `
           <div class="card">
             <div style="display:flex;gap:11px;align-items:center;margin-bottom:12px;">
-              <img src="${t.image_url}" onerror="this.src='{{ fallback }}'" style="width:56px;height:56px;border-radius:14px;object-fit:cover;flex-shrink:0;" />
-              <div style="flex:1;">
+              <img src="${t.image_url}" onerror="this.src='{{ fallback }}'" style="width:56px;height:56px;border-radius:14px;object-fit:contain;background:var(--bg);flex-shrink:0;" />
+              <div style="flex:1;min-width:0;">
                 <div style="font-size:14px;font-weight:800;">${t.title}</div>
                 <div style="font-size:12px;color:var(--muted);margin-top:2px;">${t.description}</div>
                 <div style="font-size:12px;font-weight:800;color:var(--green);margin-top:4px;">Reward: +₹${t.reward_amount}</div>
               </div>
             </div>
-            <button type="button" class="btn ${done ? 'btn-soft' : 'btn-green'}" style="width:100%;" onclick="completeTaskUrl(${t.id}, '${t.action_link.replace(/'/g, "\\'")}')">
+            <button type="button" class="btn ${done ? 'btn-soft' : 'btn-green'}" style="width:100%;" onclick="completeTaskUrl(${t.id}, '${t.action_link.replace(/'/g, "\'")}')">
               Complete Task
             </button>
           </div>
@@ -1776,15 +2188,16 @@ HTML = """<!DOCTYPE html>
 
     async function completeTaskUrl(tid, url) {
       if (url) window.open(url, "_blank", "noopener,noreferrer");
-      const res = await fetch("/api/task-complete/" + tid, { method: "POST" });
-      const data = await res.json();
-      if (!data.ok) {
-        showRedToast(data.error || "Task already completed.");
-        return;
+      const data = await runWithSubmitPopup(async () => {
+        const res = await fetch("/api/task-complete/" + tid, { method: "POST" });
+        return await res.json();
+      }, "Task completed!");
+
+      if (data && data.ok) {
+        APP.user = data.user;
+        syncUI();
+        showGreenToast(`₹${data.reward_amount} claimed!`);
       }
-      APP.user = data.user;
-      syncUI();
-      showGreenToast(`₹${data.reward_amount} claimed!`);
     }
 
     function setRechargeAmount(amt) {
@@ -1850,27 +2263,29 @@ HTML = """<!DOCTYPE html>
         document.getElementById("qr-wait-card").style.display = "none";
         document.getElementById("qr-ready-card").style.display = "block";
         startQrCountdown();
-      }, 650);
+      }, 600);
     }
 
     async function submitPaymentUtr() {
       const amt = Number(document.getElementById("rec-amt-inp").value);
       const utr = document.getElementById("rec-utr-inp").value.trim();
-      const res = await fetch("/api/recharge-utr", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ amount: amt, utr })
-      });
-      const data = await res.json();
-      if (!data.ok) {
-        showRedToast(data.error);
-        return;
+
+      const data = await runWithSubmitPopup(async () => {
+        const res = await fetch("/api/recharge-utr", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ amount: amt, utr })
+        });
+        return await res.json();
+      }, "Recharge Submitted!");
+
+      if (data && data.ok) {
+        APP.user = data.user;
+        document.getElementById("rec-utr-inp").value = "";
+        syncUI();
+        showGreenToast("Recharge submitted as Pending for admin review.");
+        goTab("home", true);
       }
-      APP.user = data.user;
-      document.getElementById("rec-utr-inp").value = "";
-      syncUI();
-      showGreenToast(`₹${amt} recharge added!`);
-      goTab("home");
     }
 
     function switchPayMethodInputs() {
@@ -1879,32 +2294,61 @@ HTML = """<!DOCTYPE html>
       document.getElementById("pm-bank-box").style.display = m === "bank" ? "block" : "none";
     }
 
-    async function addPaymentMethod() {
-      const res = await fetch("/api/payment-method", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          pay_method: document.getElementById("pm-type").value,
-          upi_id: document.getElementById("pm-upi-id").value,
-          upi_holder: document.getElementById("pm-upi-name").value,
-          bank_holder: document.getElementById("pm-bank-name").value,
-          bank_account: document.getElementById("pm-bank-acc").value,
-          bank_ifsc: document.getElementById("pm-bank-ifsc").value
-        })
-      });
-      const data = await res.json();
-      if (!data.ok) {
-        showRedToast(data.error);
-        return;
+    function startEditPaymentMethod(methodId) {
+      const m = (APP.user?.payment_methods || []).find((x) => x.id === methodId);
+      if (!m) return;
+      document.getElementById("pm-edit-id").value = m.id;
+      document.getElementById("pm-form-title").textContent = "Edit Payment Method";
+      document.getElementById("pm-cancel-edit").style.display = "inline";
+      document.getElementById("pm-save-btn").textContent = "Update Payment Method";
+      document.getElementById("pm-type").value = m.type || "upi";
+      switchPayMethodInputs();
+      if (m.type === "bank") {
+        document.getElementById("pm-bank-name").value = m.holder || "";
+        document.getElementById("pm-bank-acc").value = m.account || "";
+        document.getElementById("pm-bank-ifsc").value = m.ifsc || "";
+      } else {
+        document.getElementById("pm-upi-id").value = m.upi_id || "";
+        document.getElementById("pm-upi-name").value = m.holder || "";
       }
-      APP.user = data.user;
+    }
+
+    function cancelEditPaymentMethod() {
+      document.getElementById("pm-edit-id").value = "";
+      document.getElementById("pm-form-title").textContent = "Add Payment Method";
+      document.getElementById("pm-cancel-edit").style.display = "none";
+      document.getElementById("pm-save-btn").textContent = "Save Payment Method";
       document.getElementById("pm-upi-id").value = "";
       document.getElementById("pm-upi-name").value = "";
       document.getElementById("pm-bank-name").value = "";
       document.getElementById("pm-bank-acc").value = "";
       document.getElementById("pm-bank-ifsc").value = "";
-      syncUI();
-      showGreenToast("Payment method saved!");
+    }
+
+    async function savePaymentMethodForm() {
+      const editId = document.getElementById("pm-edit-id").value;
+      const data = await runWithSubmitPopup(async () => {
+        const res = await fetch("/api/payment-method", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            method_id: editId,
+            pay_method: document.getElementById("pm-type").value,
+            upi_id: document.getElementById("pm-upi-id").value,
+            upi_holder: document.getElementById("pm-upi-name").value,
+            bank_holder: document.getElementById("pm-bank-name").value,
+            bank_account: document.getElementById("pm-bank-acc").value,
+            bank_ifsc: document.getElementById("pm-bank-ifsc").value
+          })
+        });
+        return await res.json();
+      }, editId ? "Payment method updated!" : "Payment method saved!");
+
+      if (data && data.ok) {
+        APP.user = data.user;
+        cancelEditPaymentMethod();
+        syncUI();
+      }
     }
 
     async function pickPaymentMethod(methodId) {
@@ -1923,15 +2367,23 @@ HTML = """<!DOCTYPE html>
     function renderSavedMethods() {
       const methods = APP.user?.payment_methods || [];
       const selId = APP.user?.selected_method_id || "";
+      const chosen = methods.find((m) => m.id === selId) || methods[0];
+      document.getElementById("wd-selected-summary").textContent = chosen
+        ? `Selected Method: ${chosen.label}`
+        : "Selected Method: None saved yet";
+
       document.getElementById("saved-methods-list").innerHTML = methods.length ? methods.map((m) => {
-        const active = m.id === selId;
+        const active = m.id === (chosen && chosen.id);
         return `
           <div class="saved-method-card ${active ? 'selected' : ''}" onclick="pickPaymentMethod('${m.id}')">
-            <div>
+            <div style="min-width:0;flex:1;">
               <div style="font-size:12px;font-weight:800;">${m.label}</div>
               <div style="font-size:11px;color:var(--muted);">${m.detail}</div>
             </div>
-            <span style="font-size:11px;font-weight:800;color:${active ? 'var(--primary)' : 'var(--muted)'};">${active ? 'Selected' : 'Use'}</span>
+            <div style="display:flex;align-items:center;gap:8px;">
+              <button type="button" onclick="event.stopPropagation();startEditPaymentMethod('${m.id}')" style="background:var(--card);border:1px solid var(--border);color:var(--text);font-size:10.5px;font-weight:800;padding:4px 8px;border-radius:8px;cursor:pointer;">Edit</button>
+              <span style="font-size:11px;font-weight:800;color:${active ? 'var(--primary)' : 'var(--muted)'};">${active ? 'Selected' : 'Use'}</span>
+            </div>
           </div>
         `;
       }).join("") : `<div style="font-size:12px;color:var(--muted);">No saved payment methods yet. Add one below.</div>`;
@@ -1939,128 +2391,176 @@ HTML = """<!DOCTYPE html>
 
     async function confirmWithdraw() {
       const amt = Number(document.getElementById("wd-amt-inp").value);
-      const res = await fetch("/api/withdraw", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ amount: amt })
-      });
-      const data = await res.json();
-      if (!data.ok) {
-        showRedToast(data.error);
+      const methods = APP.user?.payment_methods || [];
+      const chosen = methods.find((m) => m.id === APP.user?.selected_method_id) || methods[0];
+
+      if (!amt || amt < APP.minWd) {
+        showRedToast("Minimum withdrawal amount is ₹" + APP.minWd);
         return;
       }
-      APP.user = data.user;
-      document.getElementById("wd-amt-inp").value = "";
-      syncUI();
-      showGreenToast("Withdrawal request submitted!");
-      goTab("home");
+      if (!chosen) {
+        showRedToast("Please add and select a payment method first.");
+        return;
+      }
+      if (!window.confirm(`Confirm withdrawal of ₹${amt} to ${chosen.label}?`)) {
+        return;
+      }
+
+      const data = await runWithSubmitPopup(async () => {
+        const res = await fetch("/api/withdraw", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ amount: amt })
+        });
+        return await res.json();
+      }, "Withdrawal submitted!");
+
+      if (data && data.ok) {
+        APP.user = data.user;
+        document.getElementById("wd-amt-inp").value = "";
+        syncUI();
+        showGreenToast("Withdrawal request is now Pending review.");
+      }
     }
 
     async function doDailyClaim() {
-      const res = await fetch("/api/daily-bonus", { method: "POST" });
-      const data = await res.json();
-      if (!data.ok) {
-        showRedToast(data.error);
-        return;
+      const data = await runWithSubmitPopup(async () => {
+        const res = await fetch("/api/daily-bonus", { method: "POST" });
+        return await res.json();
+      }, "Bonus claimed!");
+
+      if (data && data.ok) {
+        APP.user = data.user;
+        syncUI();
+        showGreenToast(`₹${data.claimed_amount} claimed!`);
       }
-      APP.user = data.user;
-      syncUI();
-      showGreenToast(`₹${data.claimed_amount} claimed!`);
     }
 
     async function doGiftClaim() {
       const code = document.getElementById("gift-code-field").value;
-      const res = await fetch("/api/gift-claim", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code })
-      });
-      const data = await res.json();
-      if (!data.ok) {
-        showRedToast(data.error);
-        return;
+      const data = await runWithSubmitPopup(async () => {
+        const res = await fetch("/api/gift-claim", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ code })
+        });
+        return await res.json();
+      }, "Gift code applied!");
+
+      if (data && data.ok) {
+        APP.user = data.user;
+        document.getElementById("gift-code-field").value = "";
+        syncUI();
+        showGreenToast(`₹${data.claimed_amount} claimed!`);
       }
-      APP.user = data.user;
-      document.getElementById("gift-code-field").value = "";
-      syncUI();
-      showGreenToast(`₹${data.claimed_amount} claimed!`);
     }
 
     async function saveUsernameOnly() {
-      const res = await fetch("/api/settings/profile", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username: document.getElementById("cfg-username").value })
-      });
-      const data = await res.json();
-      if (!data.ok) {
-        showRedToast(data.error);
-        return;
+      const data = await runWithSubmitPopup(async () => {
+        const res = await fetch("/api/settings/profile", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username: document.getElementById("cfg-username").value })
+        });
+        return await res.json();
+      }, "Profile saved!");
+
+      if (data && data.ok) {
+        APP.user = data.user;
+        syncUI();
+        showGreenToast("Profile name updated!");
       }
-      APP.user = data.user;
-      syncUI();
-      showGreenToast("Profile name updated!");
     }
 
     async function changePasswordFlow() {
-      const res = await fetch("/api/settings/password", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          old_password: document.getElementById("cfg-old-pass").value,
-          new_password: document.getElementById("cfg-new-pass").value
-        })
-      });
-      const data = await res.json();
-      if (!data.ok) {
-        showRedToast(data.error);
-        return;
+      const data = await runWithSubmitPopup(async () => {
+        const res = await fetch("/api/settings/password", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            old_password: document.getElementById("cfg-old-pass").value,
+            new_password: document.getElementById("cfg-new-pass").value
+          })
+        });
+        return await res.json();
+      }, "Password updated!");
+
+      if (data && data.ok) {
+        document.getElementById("cfg-old-pass").value = "";
+        document.getElementById("cfg-new-pass").value = "";
+        showGreenToast("Password changed successfully!");
       }
-      document.getElementById("cfg-old-pass").value = "";
-      document.getElementById("cfg-new-pass").value = "";
-      showGreenToast("Password changed successfully!");
     }
 
     function openAdminScreen() { document.getElementById("admin-auth-popup").classList.add("open"); }
     function closePopup(id) { document.getElementById(id).classList.remove("open"); }
 
     async function submitAdminLogin() {
-      const res = await fetch("/api/admin/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          admin_id: document.getElementById("adm-login-id").value,
-          admin_pass: document.getElementById("adm-login-pw").value
-        })
-      });
-      const data = await res.json();
-      if (!data.ok) {
-        showRedToast(data.error);
-        return;
+      const data = await runWithSubmitPopup(async () => {
+        const res = await fetch("/api/admin/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            admin_id: document.getElementById("adm-login-id").value,
+            admin_pass: document.getElementById("adm-login-pw").value
+          })
+        });
+        return await res.json();
+      }, "Admin signed in!");
+
+      if (data && data.ok) {
+        closePopup("admin-auth-popup");
+        document.getElementById("auth-screen").style.display = "none";
+        document.getElementById("main-shell").style.display = "none";
+        document.getElementById("admin-panel").classList.add("open");
+        loadAdminPanel();
       }
-      closePopup("admin-auth-popup");
-      document.getElementById("auth-screen").style.display = "none";
-      document.getElementById("main-shell").style.display = "none";
-      document.getElementById("admin-panel").classList.add("open");
-      loadAdminPanel();
+    }
+
+    function statusBadgeClass(st) {
+      if (st === "Approved") return "badge-status badge-approved";
+      if (st === "Rejected") return "badge-status badge-rejected";
+      return "badge-status badge-pending";
     }
 
     async function loadAdminPanel() {
       const res = await fetch("/api/admin/overview");
       const d = await res.json();
-      document.getElementById("ad-wd-rows").innerHTML = d.withdrawals.map((w) => `
+      if (!d.ok) return;
+
+      document.getElementById("ad-rec-rows").innerHTML = d.recharges.length ? d.recharges.map((r) => `
         <div class="row-line">
-          <div><b>₹${w.amount}</b> · ${w.method} (${w.status})</div>
-          <div style="display:flex;gap:5px;">
+          <div><b>₹${r.amount}</b> · UTR: ${r.utr} · User: ${r.user_mobile}<br><span style="color:var(--muted);">${r.at}</span> <span class="${statusBadgeClass(r.status)}">${r.status}</span></div>
+          ${r.status === "Pending" ? `<div style="display:flex;gap:5px;">
+            <button type="button" class="btn btn-green" style="padding:6px 10px;" onclick="decideRec(${r.id},'Approved')">Approve</button>
+            <button type="button" class="btn btn-red" style="padding:6px 10px;" onclick="decideRec(${r.id},'Rejected')">Reject</button>
+          </div>` : ""}
+        </div>
+      `).join("") : `<div style="font-size:12px;color:var(--muted);">No recharge requests.</div>`;
+
+      document.getElementById("ad-wd-rows").innerHTML = d.withdrawals.length ? d.withdrawals.map((w) => `
+        <div class="row-line">
+          <div><b>₹${w.amount}</b> · ${w.method} <span class="${statusBadgeClass(w.status)}">${w.status}</span></div>
+          ${w.status === "Pending" ? `<div style="display:flex;gap:5px;">
             <button type="button" class="btn btn-green" style="padding:6px 10px;" onclick="decideWd(${w.id},'Approved')">Approve</button>
             <button type="button" class="btn btn-red" style="padding:6px 10px;" onclick="decideWd(${w.id},'Rejected')">Reject</button>
-          </div>
+          </div>` : ""}
         </div>
-      `).join("") || "No withdrawal requests.";
+      `).join("") : `<div style="font-size:12px;color:var(--muted);">No withdrawal requests.</div>`;
 
       document.getElementById("ad-user-rows").innerHTML = d.users.map((u) =>
         `<div class="row-line"><div><b>${u.username}</b> (${u.mobile})</div><div>Fund <b>₹${u.available_fund}</b> · Income <b>₹${u.income_balance}</b></div></div>`
       ).join("");
+    }
+
+    async function decideRec(id, status) {
+      await fetch(`/api/admin/recharge/${id}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status })
+      });
+      showGreenToast(`Recharge ${status.toLowerCase()}.`);
+      loadAdminPanel();
     }
 
     async function decideWd(id, status) {
@@ -2069,6 +2569,7 @@ HTML = """<!DOCTYPE html>
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status })
       });
+      showGreenToast(`Withdrawal ${status.toLowerCase()}.`);
       loadAdminPanel();
     }
 
@@ -2097,6 +2598,7 @@ HTML = """<!DOCTYPE html>
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           title: document.getElementById("ad-p-title").value || "New Plan",
+          description: document.getElementById("ad-p-desc").value || "Curated edition item.",
           image_url: document.getElementById("ad-p-img").value,
           category: document.getElementById("ad-p-cat").value,
           price: Number(document.getElementById("ad-p-price").value),
@@ -2135,7 +2637,11 @@ HTML = """<!DOCTYPE html>
 
     function closeAdminPanel() {
       document.getElementById("admin-panel").classList.remove("open");
-      document.getElementById("auth-screen").style.display = "flex";
+      if (APP.user) {
+        openMainShell(false);
+      } else {
+        document.getElementById("auth-screen").style.display = "flex";
+      }
     }
 
     function copyInvite(withLink) {
@@ -2165,8 +2671,8 @@ HTML = """<!DOCTYPE html>
       document.getElementById("inc-orders").innerHTML = u.orders.length ? u.orders.map((o) => `
         <div class="row-line">
           <div style="display:flex;gap:10px;align-items:center;">
-            <img src="${o.plan_image}" onerror="this.src='{{ fallback }}'" style="width:44px;height:44px;border-radius:10px;object-fit:cover;" />
-            <div><b>${o.plan_title}</b> (${o.status})<br><span style="color:var(--muted);">Daily ₹${o.daily_income} · Total ₹${o.total_income} · ${o.end_days}d · ${o.bought_at}</span></div>
+            <img src="${o.plan_image}" onerror="this.src='{{ fallback }}'" style="width:44px;height:44px;border-radius:10px;object-fit:contain;background:var(--bg);" />
+            <div><b>${o.plan_title}</b> <span class="${statusBadgeClass(o.status)}">${o.status}</span><br><span style="color:var(--muted);">Rate ₹${o.daily_income}/d · Total ₹${o.total_income} · ${o.end_days}d · ${o.bought_at}</span></div>
           </div>
           <b>₹${o.price}</b>
         </div>
@@ -2195,21 +2701,24 @@ HTML = """<!DOCTYPE html>
       document.getElementById("wd-page-inc").textContent = "₹" + u.income_balance;
       document.getElementById("cfg-username").value = u.username;
 
-      document.getElementById("rec-history-box").innerHTML = u.recharges.map((r) =>
-        `<div class="row-line"><div><b>₹${r.amount}</b> · UTR: ${r.utr}<br><span style="color:var(--muted);">${r.at}</span></div><span style="color:var(--green);font-weight:800;">${r.status}</span></div>`
-      ).join("") || `<div style="font-size:12px;color:var(--muted);">No recharge history yet.</div>`;
+      const recHtml = u.recharges.length ? u.recharges.map((r) =>
+        `<div class="row-line"><div><b>₹${r.amount}</b> · UTR: ${r.utr}<br><span style="color:var(--muted);">${r.at}</span></div><span class="${statusBadgeClass(r.status)}">${r.status}</span></div>`
+      ).join("") : `<div style="font-size:12px;color:var(--muted);">No recharge history yet.</div>`;
+      document.getElementById("rec-history-box").innerHTML = recHtml;
 
-      document.getElementById("wd-history-box").innerHTML = u.withdrawals.map((w) =>
-        `<div class="row-line"><div><b>₹${w.amount}</b> · ${w.method}<br><span style="color:var(--muted);">${w.at}</span></div><b>${w.status}</b></div>`
-      ).join("") || `<div style="font-size:12px;color:var(--muted);">No withdrawal history yet.</div>`;
+      const wdHtml = u.withdrawals.length ? u.withdrawals.map((w) =>
+        `<div class="row-line"><div><b>₹${w.amount}</b> · ${w.method}<br><span style="color:var(--muted);">${w.at}</span></div><span class="${statusBadgeClass(w.status)}">${w.status}</span></div>`
+      ).join("") : `<div style="font-size:12px;color:var(--muted);">No withdrawal history yet.</div>`;
+      document.getElementById("wd-history-box").innerHTML = wdHtml;
+      document.getElementById("wd-inline-history").innerHTML = wdHtml;
 
-      document.getElementById("bonus-log-list").innerHTML = u.bonuses.map((b) =>
+      document.getElementById("bonus-log-list").innerHTML = u.bonuses.length ? u.bonuses.map((b) =>
         `<div class="row-line"><span style="color:var(--green);font-weight:800;">+₹${b.amount}</span><span>${b.at}</span></div>`
-      ).join("") || `<div style="font-size:12px;color:var(--muted);">No daily claims yet.</div>`;
+      ).join("") : `<div style="font-size:12px;color:var(--muted);">No daily claims yet.</div>`;
 
-      document.getElementById("gift-log-list").innerHTML = u.gifts.map((g) =>
+      document.getElementById("gift-log-list").innerHTML = u.gifts.length ? u.gifts.map((g) =>
         `<div class="row-line"><span><b>${g.code}</b> (+₹${g.amount})</span><span>${g.at}</span></div>`
-      ).join("") || `<div style="font-size:12px;color:var(--muted);">No gift codes claimed yet.</div>`;
+      ).join("") : `<div style="font-size:12px;color:var(--muted);">No gift codes claimed yet.</div>`;
     }
 
     init();
@@ -2243,6 +2752,7 @@ def index():
                 "category": p.category,
                 "badge_limit": p.badge_limit,
                 "title": p.title,
+                "description": p.description,
                 "image_url": p.image_url,
                 "price": p.price,
                 "daily_income": p.daily_income,
@@ -2281,7 +2791,7 @@ def api_register():
     if pw != cpw:
         return jsonify({"ok": False, "error": "Passwords do not match."}), 400
     if User.query.filter_by(mobile=mobile).first():
-        return jsonify({"ok": False, "error": "An account with this mobile number already exists."}), 409
+        return jsonify({"ok": False, "error": "This phone number is already registered. Please sign in."}), 409
 
     uid = str(random.randint(100000, 999999))
     while User.query.filter_by(uid=uid).first():
@@ -2308,8 +2818,10 @@ def api_register():
                 inviter.available_fund += cfg.referral_milestone_bonus
                 db.session.commit()
 
+    session.clear()
     session["user_id"] = u.id
     session.permanent = bool(d.get("remember", True))
+    session.modified = True
     return jsonify({"ok": True, "user": serialize_user(u)})
 
 
@@ -2323,14 +2835,44 @@ def api_login():
         return jsonify({"ok": False, "error": "Invalid mobile number or password."}), 401
     if u.is_blocked:
         return jsonify({"ok": False, "error": "Account suspended."}), 403
+    session.clear()
     session["user_id"] = u.id
     session.permanent = bool(d.get("remember", True))
+    session.modified = True
     return jsonify({"ok": True, "user": serialize_user(u)})
+
+
+@app.post("/api/auth/reset-password")
+def api_reset_password():
+    d = request.get_json(silent=True) or {}
+    mobile = re.sub(r"\D", "", str(d.get("mobile") or ""))
+    new_pw = str(d.get("new_password") or "")
+    c_pw = str(d.get("confirm_password") or "")
+
+    client_ip = request.remote_addr or "unknown"
+    if not check_reset_rate_limit(f"{client_ip}:{mobile}"):
+        return jsonify({"ok": False, "error": "Too many reset attempts. Please wait a few minutes."}), 429
+
+    if len(mobile) < 10:
+        return jsonify({"ok": False, "error": "Enter a valid 10-digit mobile number."}), 400
+    if len(new_pw) < 8 or not re.search(r"\d", new_pw):
+        return jsonify({"ok": False, "error": "Password must be at least 8 characters and include 1 number."}), 400
+    if new_pw != c_pw:
+        return jsonify({"ok": False, "error": "Passwords do not match."}), 400
+
+    u = User.query.filter_by(mobile=mobile).first()
+    if not u:
+        return jsonify({"ok": False, "error": "No account found with this mobile number."}), 404
+
+    u.password_hash = generate_password_hash(new_pw)
+    db.session.commit()
+    return jsonify({"ok": True})
 
 
 @app.post("/api/logout")
 def api_logout():
     session.pop("user_id", None)
+    session.modified = True
     return jsonify({"ok": True})
 
 
@@ -2339,7 +2881,9 @@ def api_buy_plan(pid):
     u = current_user()
     if not u:
         return jsonify({"ok": False, "error": "Please login first."}), 401
-    p = Plan.query.get_or_404(pid)
+    p = db.session.get(Plan, pid)
+    if not p:
+        return jsonify({"ok": False, "error": "Plan not found."}), 404
     spendable = u.recharge_balance + u.available_fund
     if spendable < p.price:
         return jsonify({"ok": False, "error": "Insufficient Balance"}), 400
@@ -2384,7 +2928,9 @@ def api_task_complete(tid):
     u = current_user()
     if not u:
         return jsonify({"ok": False, "error": "Login required."}), 401
-    t = Task.query.get_or_404(tid)
+    t = db.session.get(Task, tid)
+    if not t:
+        return jsonify({"ok": False, "error": "Task not found."}), 404
     already = TaskClaim.query.filter_by(user_id=u.id, task_id=tid, status="Approved").first()
     if already:
         return jsonify({"ok": False, "error": "This task is already completed."}), 400
@@ -2410,19 +2956,18 @@ def api_recharge_utr():
     if len(utr) < 6:
         return jsonify({"ok": False, "error": "Please enter a valid UTR number."}), 400
 
-    u.recharge_balance += amt
-    u.available_fund += amt
-    db.session.add(RechargeOrder(user_id=u.id, amount=amt, method="Kit Kat QR / UPI", utr=utr, status="Approved"))
+    db.session.add(RechargeOrder(user_id=u.id, amount=amt, method="Kit Kat QR / UPI", utr=utr, status="Pending"))
     db.session.commit()
     return jsonify({"ok": True, "user": serialize_user(u)})
 
 
 @app.post("/api/payment-method")
-def api_add_payment_method():
+def api_save_payment_method():
     u = current_user()
     if not u:
         return jsonify({"ok": False, "error": "Login required."}), 401
     d = request.get_json(silent=True) or {}
+    edit_id = str(d.get("method_id") or "").strip()
     mtype = "bank" if d.get("pay_method") == "bank" else "upi"
     methods = get_user_methods(u)
 
@@ -2432,8 +2977,10 @@ def api_add_payment_method():
         if not upi_id or "@" not in upi_id:
             return jsonify({"ok": False, "error": "Enter a valid UPI ID."}), 400
         entry = {
-            "id": f"upi_{random.randint(10000,99999)}",
+            "id": edit_id or f"upi_{random.randint(10000,99999)}",
             "type": "upi",
+            "upi_id": upi_id,
+            "holder": holder or u.username,
             "label": f"UPI · {upi_id}",
             "detail": f"Holder: {holder or u.username}",
             "summary": f"UPI: {upi_id} ({holder or u.username})",
@@ -2445,14 +2992,21 @@ def api_add_payment_method():
         if not acc or not ifsc:
             return jsonify({"ok": False, "error": "Enter Account Number and IFSC code."}), 400
         entry = {
-            "id": f"bank_{random.randint(10000,99999)}",
+            "id": edit_id or f"bank_{random.randint(10000,99999)}",
             "type": "bank",
+            "holder": holder or u.username,
+            "account": acc,
+            "ifsc": ifsc,
             "label": f"Bank · {acc[-4:] if len(acc) >= 4 else acc} ({ifsc})",
             "detail": f"Holder: {holder or u.username} · Acc: {acc}",
             "summary": f"Bank: {acc} / {ifsc} ({holder or u.username})",
         }
 
-    methods.append(entry)
+    if edit_id:
+        methods = [entry if m.get("id") == edit_id else m for m in methods]
+    else:
+        methods.append(entry)
+
     u.saved_methods_json = json.dumps(methods)
     u.selected_method_id = entry["id"]
     db.session.commit()
@@ -2570,8 +3124,11 @@ def api_settings_password():
 @app.post("/api/admin/login")
 def api_admin_login():
     d = request.get_json(silent=True) or {}
-    if str(d.get("admin_id") or "").strip() == "7987546" and str(d.get("admin_pass") or "") == "arush300":
+    admin_id_env = os.environ.get("ADMIN_ID", "7987546")
+    admin_pw_env = os.environ.get("ADMIN_PASS", "arush300")
+    if str(d.get("admin_id") or "").strip() == admin_id_env and str(d.get("admin_pass") or "") == admin_pw_env:
         session["admin_auth"] = True
+        session.modified = True
         return jsonify({"ok": True})
     return jsonify({"ok": False, "error": "Invalid Admin ID or Password."}), 401
 
@@ -2580,12 +3137,52 @@ def api_admin_login():
 def api_admin_overview():
     if not is_admin_logged():
         return jsonify({"ok": False}), 403
+    recs = RechargeOrder.query.order_by(RechargeOrder.created_at.desc()).limit(30).all()
     wds = WithdrawOrder.query.order_by(WithdrawOrder.created_at.desc()).limit(30).all()
     users = User.query.order_by(User.created_at.desc()).limit(30).all()
+    user_map = {x.id: mask_mobile(x.mobile) for x in users}
     return jsonify({
+        "ok": True,
+        "recharges": [
+            {
+                "id": r.id,
+                "amount": r.amount,
+                "utr": r.utr,
+                "status": r.status,
+                "user_mobile": user_map.get(r.user_id, str(r.user_id)),
+                "at": r.created_at.strftime("%Y-%m-%d %H:%M"),
+            }
+            for r in recs
+        ],
         "withdrawals": [{"id": w.id, "amount": w.amount, "method": w.payout_summary, "status": w.status} for w in wds],
-        "users": [{"username": u.username, "mobile": u.mobile, "available_fund": u.available_fund, "income_balance": u.income_balance} for u in users],
+        "users": [{"username": u.username, "mobile": mask_mobile(u.mobile), "available_fund": u.available_fund, "income_balance": u.income_balance} for u in users],
     })
+
+
+@app.post("/api/admin/recharge/<int:rid>")
+def api_admin_decide_recharge(rid):
+    if not is_admin_logged():
+        return jsonify({"ok": False}), 403
+    d = request.get_json(silent=True) or {}
+    r = db.session.get(RechargeOrder, rid)
+    if not r:
+        return jsonify({"ok": False, "error": "Recharge order not found."}), 404
+    status = "Approved" if d.get("status") == "Approved" else "Rejected"
+    if r.status == "Pending" and status == "Approved":
+        u = db.session.get(User, r.user_id)
+        if u:
+            u.recharge_balance += r.amount
+            u.available_fund += r.amount
+            if u.invited_by:
+                inviter = User.query.filter_by(referral_code=u.invited_by).first()
+                cfg = SiteConfig.query.first()
+                if inviter:
+                    comm = (r.amount * cfg.referral_commission_pct) // 100
+                    inviter.income_balance += comm
+                    inviter.available_fund += comm
+    r.status = status
+    db.session.commit()
+    return jsonify({"ok": True})
 
 
 @app.post("/api/admin/withdraw/<int:wid>")
@@ -2593,10 +3190,12 @@ def api_admin_decide_withdraw(wid):
     if not is_admin_logged():
         return jsonify({"ok": False}), 403
     d = request.get_json(silent=True) or {}
-    w = WithdrawOrder.query.get_or_404(wid)
+    w = db.session.get(WithdrawOrder, wid)
+    if not w:
+        return jsonify({"ok": False, "error": "Withdrawal order not found."}), 404
     status = "Approved" if d.get("status") == "Approved" else "Rejected"
     if w.status == "Pending" and status == "Rejected":
-        u = User.query.get(w.user_id)
+        u = db.session.get(User, w.user_id)
         if u:
             u.income_balance += w.amount
             u.available_fund += w.amount
@@ -2636,6 +3235,7 @@ def api_admin_plan():
             category=cat,
             badge_limit="VIP" if cat == "vip" else "Limit 0/10",
             title=(str(d.get("title") or "New Plan")).strip(),
+            description=(str(d.get("description") or "Curated edition item.")).strip(),
             image_url=(str(d.get("image_url") or IMG["normal_plan_1"])).strip(),
             price=int(d.get("price") or 500),
             daily_income=int(d.get("daily_income") or 200),
