@@ -91,7 +91,7 @@ db = SQLAlchemy(app)
 
 THEMES = {
     "red_white": {
-        "label": "Classic Red & Crisp White",
+        "label": "Red and White (Default)",
         "primary": "#C8102E",
         "primary_dark": "#9E0B24",
         "primary_soft": "#FFE6EA",
@@ -102,32 +102,119 @@ THEMES = {
         "border": "#F2D2D7",
         "green": "#138A36",
         "blue": "#1565C0",
+        "nav_bg": "rgba(255, 255, 255, 0.96)",
     },
-    "crimson_blush": {
-        "label": "Crimson & Soft Blush",
-        "primary": "#B80D28",
-        "primary_dark": "#8E081E",
-        "primary_soft": "#FFE2E7",
-        "bg": "#FFF4F6",
+    "blue_white": {
+        "label": "Blue and White",
+        "primary": "#1D4ED8",
+        "primary_dark": "#1E3A8A",
+        "primary_soft": "#DBEAFE",
+        "bg": "#F4F8FF",
         "card": "#FFFFFF",
-        "text": "#1E1214",
-        "muted": "#72575B",
-        "border": "#F0CDD3",
+        "text": "#0F172A",
+        "muted": "#475569",
+        "border": "#CBD5E1",
+        "green": "#15803D",
+        "blue": "#2563EB",
+        "nav_bg": "rgba(255, 255, 255, 0.96)",
+    },
+    "blue_black": {
+        "label": "Blue and Black",
+        "primary": "#3B82F6",
+        "primary_dark": "#1D4ED8",
+        "primary_soft": "#172554",
+        "bg": "#090D16",
+        "card": "#111827",
+        "text": "#F8FAFC",
+        "muted": "#94A3B8",
+        "border": "#1E293B",
+        "green": "#22C55E",
+        "blue": "#60A5FA",
+        "nav_bg": "rgba(17, 24, 39, 0.96)",
+    },
+    "orange_white": {
+        "label": "Orange and White",
+        "primary": "#EA580C",
+        "primary_dark": "#C2410C",
+        "primary_soft": "#FFEDD5",
+        "bg": "#FFF8F3",
+        "card": "#FFFFFF",
+        "text": "#1C1917",
+        "muted": "#57534E",
+        "border": "#FED7AA",
         "green": "#15803D",
         "blue": "#1D4ED8",
+        "nav_bg": "rgba(255, 255, 255, 0.96)",
     },
-    "ruby_ivory": {
-        "label": "Ruby & Warm Ivory",
-        "primary": "#A61C2E",
-        "primary_dark": "#7D1220",
-        "primary_soft": "#FDE6E9",
-        "bg": "#FAF6F2",
+    "orange_black": {
+        "label": "Orange and Black",
+        "primary": "#F97316",
+        "primary_dark": "#EA580C",
+        "primary_soft": "#431407",
+        "bg": "#0C0A09",
+        "card": "#181512",
+        "text": "#FAFAF9",
+        "muted": "#A8A29E",
+        "border": "#292524",
+        "green": "#22C55E",
+        "blue": "#38BDF8",
+        "nav_bg": "rgba(24, 21, 18, 0.96)",
+    },
+    "green_white": {
+        "label": "Green and White",
+        "primary": "#16A34A",
+        "primary_dark": "#15803D",
+        "primary_soft": "#DCFCE7",
+        "bg": "#F4FBF7",
         "card": "#FFFFFF",
-        "text": "#211717",
-        "muted": "#6D5D5C",
-        "border": "#EADBD7",
-        "green": "#166534",
-        "blue": "#1E40AF",
+        "text": "#142119",
+        "muted": "#4B5E52",
+        "border": "#BBF7D0",
+        "green": "#15803D",
+        "blue": "#1D4ED8",
+        "nav_bg": "rgba(255, 255, 255, 0.96)",
+    },
+    "green_black": {
+        "label": "Green and Black",
+        "primary": "#22C55E",
+        "primary_dark": "#16A34A",
+        "primary_soft": "#052E16",
+        "bg": "#070D0A",
+        "card": "#101A14",
+        "text": "#F0FDF4",
+        "muted": "#86EFAC",
+        "border": "#1E3326",
+        "green": "#4ADE80",
+        "blue": "#38BDF8",
+        "nav_bg": "rgba(16, 26, 20, 0.96)",
+    },
+    "yellow_white": {
+        "label": "Yellow and White",
+        "primary": "#CA8A04",
+        "primary_dark": "#A16207",
+        "primary_soft": "#FEF9C3",
+        "bg": "#FEFCE8",
+        "card": "#FFFFFF",
+        "text": "#1F1B0D",
+        "muted": "#6B6242",
+        "border": "#FDE047",
+        "green": "#15803D",
+        "blue": "#1D4ED8",
+        "nav_bg": "rgba(255, 255, 255, 0.96)",
+    },
+    "yellow_black": {
+        "label": "Yellow and Black",
+        "primary": "#EAB308",
+        "primary_dark": "#CA8A04",
+        "primary_soft": "#422006",
+        "bg": "#0B0A06",
+        "card": "#17150E",
+        "text": "#FEFCE8",
+        "muted": "#D6CE93",
+        "border": "#2E2A1B",
+        "green": "#22C55E",
+        "blue": "#38BDF8",
+        "nav_bg": "rgba(23, 21, 14, 0.96)",
     },
 }
 
@@ -471,10 +558,11 @@ HTML = """<!DOCTYPE html>
       --border: {{ th.border }};
       --green: {{ th.green }};
       --blue: {{ th.blue }};
+      --nav-bg: {{ th.nav_bg }};
       --radius-card: 18px;
       --radius-btn: 14px;
-      --shadow-card: 0 8px 24px rgba(28, 20, 22, 0.06);
-      --shadow-btn: 0 4px 12px rgba(200, 16, 46, 0.22);
+      --shadow-card: 0 8px 24px rgba(0, 0, 0, 0.08);
+      --shadow-btn: 0 4px 14px rgba(0, 0, 0, 0.2);
     }
 
     *, *::before, *::after {
@@ -493,7 +581,7 @@ HTML = """<!DOCTYPE html>
       -webkit-font-smoothing: antialiased;
     }
 
-    button, a, input, select, [role="button"], .menu-link, .premium-tile, .saved-method-card {
+    button, a, input, select, [role="button"], .menu-link, .premium-tile, .saved-method-card, .pm-choice-card, .add-method-card {
       touch-action: manipulation;
       outline: none;
     }
@@ -525,7 +613,7 @@ HTML = """<!DOCTYPE html>
     .auth-scrim {
       position: absolute;
       inset: 0;
-      background: linear-gradient(160deg, rgba(24, 10, 14, 0.72), rgba(140, 12, 34, 0.52));
+      background: linear-gradient(160deg, rgba(16, 12, 18, 0.76), rgba(30, 20, 40, 0.56));
       backdrop-filter: blur(3px);
     }
 
@@ -534,11 +622,12 @@ HTML = """<!DOCTYPE html>
       z-index: 2;
       width: 100%;
       max-width: 410px;
-      background: rgba(255, 255, 255, 0.97);
+      background: var(--card);
+      border: 1px solid var(--border);
       border-radius: 26px;
       padding: 24px 20px;
-      box-shadow: 0 22px 54px rgba(0, 0, 0, 0.34);
-      color: #1C1416;
+      box-shadow: 0 22px 54px rgba(0, 0, 0, 0.36);
+      color: var(--text);
       animation: popIn 0.25s ease-out;
     }
 
@@ -547,8 +636,8 @@ HTML = """<!DOCTYPE html>
       height: 72px;
       border-radius: 20px;
       object-fit: contain;
-      background: #FFF6F7;
-      border: 2px solid #F2D2D7;
+      background: var(--bg);
+      border: 2px solid var(--border);
       display: block;
       margin: 0 auto 10px;
     }
@@ -557,9 +646,10 @@ HTML = """<!DOCTYPE html>
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: 6px;
-      background: #F7ECEE;
+      background: var(--bg);
       padding: 4px;
       border-radius: 14px;
+      border: 1px solid var(--border);
       margin-bottom: 14px;
     }
 
@@ -570,15 +660,15 @@ HTML = """<!DOCTYPE html>
       border-radius: 11px;
       font-weight: 800;
       font-size: 13px;
-      color: #6E585C;
+      color: var(--muted);
       cursor: pointer;
       transition: background 0.18s ease, color 0.18s ease, transform 0.12s ease;
     }
 
     .mode-tab.active {
-      background: #C8102E;
+      background: var(--primary);
       color: #fff;
-      box-shadow: 0 4px 12px rgba(200, 16, 46, 0.25);
+      box-shadow: var(--shadow-btn);
     }
 
     .mode-tab:active {
@@ -613,6 +703,11 @@ HTML = """<!DOCTYPE html>
     @keyframes popIn {
       from { opacity: 0; transform: scale(0.95); }
       to { opacity: 1; transform: scale(1); }
+    }
+
+    @keyframes slideUpItem {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
     }
 
     .home-top-red-bar {
@@ -678,7 +773,7 @@ HTML = """<!DOCTYPE html>
       height: auto;
       max-height: 240px;
       object-fit: contain;
-      background: #FFF9FA;
+      background: var(--bg);
       border-radius: 14px;
       display: block;
       margin: 0 auto;
@@ -691,7 +786,7 @@ HTML = """<!DOCTYPE html>
       transform: translateX(-50%);
       display: flex;
       gap: 6px;
-      background: rgba(0, 0, 0, 0.34);
+      background: rgba(0, 0, 0, 0.42);
       padding: 4px 8px;
       border-radius: 999px;
     }
@@ -711,18 +806,18 @@ HTML = """<!DOCTYPE html>
       background: #fff;
     }
 
-    /* Small Horizontal Sliding Purchase Activity Bar */
+    /* Slower, Smoother Horizontal Purchase Activity Bar */
     .activity-ticker {
       display: flex;
       align-items: center;
       width: 100%;
-      height: 34px;
+      height: 36px;
       background: var(--card);
       border: 1px solid var(--border);
       border-radius: 13px;
       overflow: hidden;
       margin-bottom: 12px;
-      box-shadow: 0 3px 10px rgba(28, 20, 22, 0.04);
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.04);
     }
 
     .activity-tag {
@@ -731,7 +826,7 @@ HTML = """<!DOCTYPE html>
       font-size: 9.5px;
       font-weight: 800;
       letter-spacing: 0.4px;
-      padding: 0 10px;
+      padding: 0 11px;
       height: 100%;
       display: inline-flex;
       align-items: center;
@@ -746,15 +841,19 @@ HTML = """<!DOCTYPE html>
       height: 100%;
       display: flex;
       align-items: center;
+      mask-image: linear-gradient(to right, transparent, black 4%, black 96%, transparent);
+      -webkit-mask-image: linear-gradient(to right, transparent, black 4%, black 96%, transparent);
     }
 
     .activity-track {
-      display: flex;
+      display: inline-flex;
       align-items: center;
-      gap: 24px;
+      gap: 32px;
       white-space: nowrap;
       will-change: transform;
-      animation: tickerSlide 160s linear infinite;
+      transform: translate3d(0, 0, 0);
+      backface-visibility: hidden;
+      animation: tickerSmoothGlide 480s linear infinite;
     }
 
     .activity-track:hover {
@@ -764,7 +863,7 @@ HTML = """<!DOCTYPE html>
     .activity-item {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
+      gap: 7px;
       font-size: 11.5px;
       font-weight: 700;
       color: var(--text);
@@ -779,9 +878,9 @@ HTML = """<!DOCTYPE html>
       flex-shrink: 0;
     }
 
-    @keyframes tickerSlide {
-      0% { transform: translateX(0); }
-      100% { transform: translateX(-50%); }
+    @keyframes tickerSmoothGlide {
+      0% { transform: translate3d(0, 0, 0); }
+      100% { transform: translate3d(-50%, 0, 0); }
     }
 
     .grid-3 {
@@ -830,7 +929,7 @@ HTML = """<!DOCTYPE html>
       font-weight: 700;
       color: var(--primary);
       margin-bottom: 12px;
-      box-shadow: 0 3px 10px rgba(28, 20, 22, 0.03);
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.03);
     }
 
     .seg-tabs {
@@ -872,74 +971,233 @@ HTML = """<!DOCTYPE html>
       box-shadow: var(--shadow-card);
     }
 
-    /* Separate Organized Withdrawal Component Cards */
-    .wd-section-stack {
-      display: flex;
-      flex-direction: column;
-      gap: 14px;
-    }
-
-    .wd-component-card {
+    /* Withdrawal Section Clean Flow (No 1, 2, 3 Numbers) */
+    .add-method-card {
       background: var(--card);
-      border: 1.5px solid var(--border);
-      border-radius: 20px;
-      padding: 16px;
-      box-shadow: var(--shadow-card);
-    }
-
-    .wd-component-head {
+      border: 1.5px dashed var(--primary);
+      border-radius: 18px;
+      padding: 18px 14px;
+      margin-bottom: 12px;
       display: flex;
       align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      padding-bottom: 10px;
-      margin-bottom: 12px;
-      border-bottom: 1px solid var(--border);
-    }
-
-    .wd-step-badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      font-size: 13.5px;
+      justify-content: center;
+      gap: 10px;
+      cursor: pointer;
+      color: var(--primary);
       font-weight: 800;
-      color: var(--text);
+      font-size: 14px;
+      box-shadow: var(--shadow-card);
+      transition: transform 0.14s ease, background 0.18s ease;
     }
 
-    .wd-step-num {
-      width: 22px;
-      height: 22px;
+    .add-method-card:hover {
+      background: var(--primary-soft);
+    }
+
+    .add-method-card:active {
+      transform: scale(0.98);
+    }
+
+    .add-plus-big {
+      width: 34px;
+      height: 34px;
       border-radius: 50%;
       background: var(--primary);
       color: #fff;
-      font-size: 11px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 22px;
+      font-weight: 700;
+      line-height: 1;
+    }
+
+    .add-more-mini-btn {
+      width: 100%;
+      padding: 9px 12px;
+      margin-top: 8px;
+      border-radius: 12px;
+      border: 1px dashed var(--border);
+      background: var(--bg);
+      color: var(--primary);
+      font-size: 12px;
       font-weight: 800;
       display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      cursor: pointer;
+      transition: background 0.15s ease, transform 0.12s ease;
+    }
+
+    .add-more-mini-btn:hover {
+      background: var(--primary-soft);
+    }
+
+    .add-more-mini-btn:active {
+      transform: scale(0.98);
+    }
+
+    .mini-plus-circle {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: var(--primary);
+      color: #fff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
+      font-weight: 800;
+      line-height: 1;
+    }
+
+    .pm-choice-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin: 12px 0 14px;
+    }
+
+    .pm-choice-card {
+      border: 1.5px solid var(--border);
+      border-radius: 16px;
+      padding: 14px 10px;
+      background: var(--bg);
+      color: var(--text);
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease;
+    }
+
+    .pm-choice-card.active {
+      border-color: var(--primary);
+      background: var(--primary-soft);
+    }
+
+    .pm-choice-card:active {
+      transform: scale(0.97);
+    }
+
+    .wd-instructions-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 14px;
+      margin-top: 12px;
+      font-size: 12px;
+      line-height: 1.65;
+      color: var(--muted);
+    }
+
+    .wd-instructions-card h4 {
+      color: var(--text);
+      font-size: 13.5px;
+      font-weight: 800;
+      margin-bottom: 6px;
+    }
+
+    .wd-instructions-card ul {
+      padding-left: 18px;
+    }
+
+    /* Animated Transaction History Cards */
+    .tx-summary-bar {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .tx-stat-box {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 12px;
+      box-shadow: var(--shadow-card);
+    }
+
+    .tx-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 13px 14px;
+      margin-bottom: 10px;
+      box-shadow: var(--shadow-card);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      animation: slideUpItem 0.28s ease-out both;
+      transition: transform 0.16s ease, border-color 0.16s ease;
+    }
+
+    .tx-card:hover {
+      transform: translateY(-2px);
+      border-color: var(--primary);
+    }
+
+    .tx-left {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .tx-icon-box {
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      display: flex;
       align-items: center;
       justify-content: center;
       flex-shrink: 0;
     }
 
-    .wd-quick-chips {
-      display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 6px;
-      margin-bottom: 12px;
+    .tx-meta {
+      min-width: 0;
+      flex: 1;
     }
 
-    .wd-chip {
-      padding: 7px 4px;
-      border-radius: 10px;
-      border: 1px solid var(--border);
-      background: var(--bg);
-      color: var(--text);
-      font-size: 11.5px;
+    .tx-title {
+      font-size: 13.5px;
       font-weight: 800;
-      cursor: pointer;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
-    .wd-chip:active {
-      transform: scale(0.96);
+    .tx-sub {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .tx-right {
+      text-align: right;
+      flex-shrink: 0;
+    }
+
+    .tx-amt {
+      font-size: 14.5px;
+      font-weight: 800;
+      margin-bottom: 4px;
+    }
+
+    .empty-state-box {
+      background: var(--card);
+      border: 1px dashed var(--border);
+      border-radius: 18px;
+      padding: 28px 16px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 12.5px;
+      animation: pageFadeIn 0.25s ease-out;
     }
 
     .plan-item {
@@ -969,7 +1227,7 @@ HTML = """<!DOCTYPE html>
       height: 106px;
       border-radius: 16px;
       overflow: hidden;
-      background: #FFF8F9;
+      background: var(--bg);
       border: 1px solid var(--border);
     }
 
@@ -984,7 +1242,7 @@ HTML = """<!DOCTYPE html>
       position: absolute;
       top: 6px;
       left: 6px;
-      background: rgba(28, 20, 22, 0.82);
+      background: rgba(20, 16, 18, 0.84);
       color: #fff;
       font-size: 10px;
       font-weight: 800;
@@ -1033,7 +1291,7 @@ HTML = """<!DOCTYPE html>
     }
 
     .btn:hover {
-      filter: brightness(0.97);
+      filter: brightness(0.96);
     }
 
     .btn:active {
@@ -1102,7 +1360,7 @@ HTML = """<!DOCTYPE html>
 
     .prog-fill {
       height: 100%;
-      background: linear-gradient(90deg, var(--primary), #FF4D6A);
+      background: linear-gradient(90deg, var(--primary), var(--primary-dark));
       border-radius: 999px;
       transition: width 0.35s ease;
     }
@@ -1215,7 +1473,7 @@ HTML = """<!DOCTYPE html>
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      background: #FFF6F7;
+      background: var(--bg);
       border: 1px solid var(--border);
       flex-shrink: 0;
     }
@@ -1240,13 +1498,9 @@ HTML = """<!DOCTYPE html>
       display: flex;
       justify-content: space-between;
       align-items: center;
-      gap: 8px;
+      gap: 10px;
       cursor: pointer;
       transition: border-color 0.15s ease, background 0.15s ease;
-    }
-
-    .saved-method-card:last-child {
-      margin-bottom: 0;
     }
 
     .saved-method-card.selected {
@@ -1262,14 +1516,14 @@ HTML = """<!DOCTYPE html>
       width: 100%;
       max-width: 480px;
       height: 68px;
-      background: rgba(255, 255, 255, 0.96);
+      background: var(--nav-bg);
       backdrop-filter: blur(12px);
       border-top: 1px solid var(--border);
       display: grid;
       grid-template-columns: repeat(5, minmax(0, 1fr));
       align-items: center;
       z-index: 40;
-      box-shadow: 0 -6px 20px rgba(28, 20, 22, 0.06);
+      box-shadow: 0 -6px 20px rgba(0, 0, 0, 0.08);
     }
 
     .b-tab {
@@ -1325,7 +1579,7 @@ HTML = """<!DOCTYPE html>
       border: 3px solid var(--card);
       background: linear-gradient(135deg, var(--primary), var(--primary-dark));
       color: #fff;
-      box-shadow: 0 8px 18px rgba(200, 16, 46, 0.34);
+      box-shadow: 0 8px 18px rgba(0, 0, 0, 0.28);
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -1343,7 +1597,7 @@ HTML = """<!DOCTYPE html>
     .popup-backdrop {
       position: fixed;
       inset: 0;
-      background: rgba(18, 10, 12, 0.58);
+      background: rgba(10, 10, 14, 0.62);
       backdrop-filter: blur(2px);
       display: none;
       align-items: center;
@@ -1358,12 +1612,13 @@ HTML = """<!DOCTYPE html>
 
     .popup-card {
       width: 100%;
-      max-width: 370px;
-      background: #FFFFFF;
-      color: #1C1416;
+      max-width: 380px;
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
       border-radius: 24px;
       padding: 22px 18px;
-      box-shadow: 0 20px 46px rgba(0, 0, 0, 0.28);
+      box-shadow: 0 20px 46px rgba(0, 0, 0, 0.34);
       text-align: center;
       animation: popIn 0.2s ease-out;
     }
@@ -1371,7 +1626,7 @@ HTML = """<!DOCTYPE html>
     .spinner-ring {
       width: 44px;
       height: 44px;
-      border: 4px solid #F4DCE0;
+      border: 4px solid var(--border);
       border-top-color: var(--primary);
       border-radius: 50%;
       margin: 0 auto 12px;
@@ -1411,7 +1666,7 @@ HTML = """<!DOCTYPE html>
       display: flex;
       align-items: center;
       gap: 8px;
-      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.2);
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.24);
     }
 
     .toast.show {
@@ -1492,23 +1747,41 @@ HTML = """<!DOCTYPE html>
     <span id="toast-red-msg"></span>
   </div>
 
+  <!-- CONTEXT-AWARE LOADING & CONFIRMATION POPUP -->
   <div class="popup-backdrop" id="submit-popup">
     <div class="popup-card">
       <div id="submit-spinner-box">
         <div class="spinner-ring"></div>
-        <div style="font-size:15px;font-weight:800;">Submitting...</div>
-        <div style="font-size:12px;color:#6E585C;margin-top:4px;">Please wait while we confirm your request.</div>
+        <div id="submit-loading-title" style="font-size:15px;font-weight:800;">Submitting...</div>
+        <div id="submit-loading-sub" style="font-size:12px;color:var(--muted);margin-top:4px;">Please wait a moment.</div>
       </div>
       <div id="submit-done-box" style="display:none;">
         <div class="check-circle">
           <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg>
         </div>
-        <div id="submit-done-msg" style="font-size:15px;font-weight:800;color:#138A36;">Submitted!</div>
+        <div id="submit-done-msg" style="font-size:15px;font-weight:800;color:var(--green);">Done!</div>
       </div>
     </div>
   </div>
 
+  <!-- SVG SPRITE: OFFICIAL UPI LOGO, BANK LOGO, PAYMENT APPS & NAVIGATION -->
   <svg xmlns="http://www.w3.org/2000/svg" style="display:none;">
+    <!-- Official-style UPI Emblem -->
+    <symbol id="logo-upi-official" viewBox="0 0 48 48">
+      <rect width="48" height="48" rx="12" fill="#FFFFFF"/>
+      <polygon points="16,10 25,24 16,38" fill="#FF671F"/>
+      <polygon points="22,10 31,24 22,38" fill="#046A38"/>
+      <text x="32" y="28" fill="#1E293B" font-size="7.5" font-weight="900" font-family="sans-serif">UPI</text>
+    </symbol>
+    <!-- Bank Account Emblem -->
+    <symbol id="logo-bank-official" viewBox="0 0 48 48">
+      <rect width="48" height="48" rx="12" fill="#EFF6FF"/>
+      <polygon points="24,10 10,18 38,18" fill="#1D4ED8"/>
+      <rect x="13" y="20" width="4" height="13" rx="1" fill="#2563EB"/>
+      <rect x="22" y="20" width="4" height="13" rx="1" fill="#2563EB"/>
+      <rect x="31" y="20" width="4" height="13" rx="1" fill="#2563EB"/>
+      <rect x="10" y="34" width="28" height="4" rx="1.5" fill="#1E3A8A"/>
+    </symbol>
     <symbol id="logo-phonepe" viewBox="0 0 36 36">
       <rect width="36" height="36" rx="9" fill="#5F259F"/>
       <path d="M21.5 10h-5.2a2.3 2.3 0 0 0-2.3 2.3v1.7h7.5v2.4h-7.5v6.9h2.8v-4.5h4.7a3.2 3.2 0 0 0 3.2-3.2V13.2A3.2 3.2 0 0 0 21.5 10z" fill="#fff"/>
@@ -1549,13 +1822,13 @@ HTML = """<!DOCTYPE html>
     <symbol id="ico-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></symbol>
   </svg>
 
-  <!-- AUTH SCREEN (FORGOT PASSWORD SYSTEM COMPLETELY REMOVED) -->
+  <!-- AUTH SCREEN -->
   <div id="auth-screen" class="auth-page">
     <div class="auth-scrim"></div>
     <div class="auth-sheet">
       <img src="{{ cfg.logo_url }}" onerror="this.src='{{ fallback }}'" class="auth-logo" alt="Logo" />
       <h1 style="text-align:center;font-size:22px;font-weight:800;">{{ cfg.site_name }}</h1>
-      <p style="text-align:center;font-size:12px;color:#6E585C;margin:4px 0 14px;">Classic rewards &amp; permanent member access</p>
+      <p style="text-align:center;font-size:12px;color:var(--muted);margin:4px 0 14px;">Classic rewards &amp; permanent member access</p>
 
       <div class="mode-switch">
         <button type="button" class="mode-tab active" id="tab-reg-mode" onclick="setAuthMode('register')">Register</button>
@@ -1566,21 +1839,21 @@ HTML = """<!DOCTYPE html>
 
       <form id="auth-form">
         <label class="lbl">Mobile Number</label>
-        <input class="inp" style="background:#FFF8F9;border-color:#F1CFD5;" id="a-mobile" placeholder="10-digit mobile number" required />
+        <input class="inp" id="a-mobile" placeholder="10-digit mobile number" required />
 
         <label class="lbl">Password</label>
-        <input class="inp" style="background:#FFF8F9;border-color:#F1CFD5;" type="password" id="a-pass" placeholder="At least 8 characters &amp; 1 number" required />
+        <input class="inp" type="password" id="a-pass" placeholder="At least 8 characters &amp; 1 number" required />
 
         <div id="a-reg-fields">
           <label class="lbl">Confirm Password</label>
-          <input class="inp" style="background:#FFF8F9;border-color:#F1CFD5;" type="password" id="a-cpass" placeholder="Re-enter password" />
+          <input class="inp" type="password" id="a-cpass" placeholder="Re-enter password" />
 
           <label class="lbl">Referral Code (Optional)</label>
-          <input class="inp" style="background:#FFF8F9;border-color:#F1CFD5;" id="a-ref" placeholder="Enter invite code if you have one" />
+          <input class="inp" id="a-ref" placeholder="Enter invite code if you have one" />
         </div>
 
         <div style="display:flex;align-items:center;margin-bottom:14px;">
-          <label style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:#4B383C;">
+          <label style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--muted);">
             <input type="checkbox" id="a-rem" checked /> Keep me signed in
           </label>
         </div>
@@ -1589,7 +1862,7 @@ HTML = """<!DOCTYPE html>
       </form>
 
       <div style="margin-top:14px;text-align:center;">
-        <button type="button" onclick="openAdminScreen()" style="background:none;border:none;font-size:11px;font-weight:700;color:#6E585C;cursor:pointer;text-decoration:underline;">Admin Sign In</button>
+        <button type="button" onclick="openAdminScreen()" style="background:none;border:none;font-size:11px;font-weight:700;color:var(--muted);cursor:pointer;text-decoration:underline;">Admin Sign In</button>
       </div>
     </div>
   </div>
@@ -1607,7 +1880,7 @@ HTML = """<!DOCTYPE html>
       <!-- HOMEPAGE BANNER: FITS COMPLETELY INSIDE CONTAINER WITHOUT CROPPING -->
       <div class="hero-slider" id="hero-slider"></div>
 
-      <!-- SMALL HORIZONTAL SLIDING PURCHASE ACTIVITY BAR -->
+      <!-- SLOW, SMOOTH HORIZONTAL SLIDING PURCHASE ACTIVITY BAR -->
       <div class="activity-ticker" aria-label="Live Purchase Activity">
         <span class="activity-tag">{{ activity_badge }}</span>
         <div class="activity-viewport">
@@ -1624,7 +1897,7 @@ HTML = """<!DOCTYPE html>
 
       <div class="grid-3">
         <div class="premium-tile" onclick="openSubpage('page-withdraw', true)">
-          <div class="premium-icon-ring" style="background:linear-gradient(135deg,var(--primary-soft),#FFD2DA);color:var(--primary);">
+          <div class="premium-icon-ring" style="background:var(--primary-soft);color:var(--primary);">
             <svg width="22" height="22"><use href="#ico-withdraw-distinct"/></svg>
           </div>
           <span style="font-size:12px;font-weight:800;">Withdrawal</span>
@@ -1765,7 +2038,7 @@ HTML = """<!DOCTYPE html>
       </div>
 
       <div class="card">
-        <label class="lbl">1. Choose Amount</label>
+        <label class="lbl">Choose Amount</label>
         <div class="grid-3" style="margin-bottom:10px;">
           <button type="button" class="btn btn-soft" onclick="setRechargeAmount(200)">₹200</button>
           <button type="button" class="btn btn-soft" onclick="setRechargeAmount(500)">₹500</button>
@@ -1776,7 +2049,7 @@ HTML = """<!DOCTYPE html>
         <input class="inp" type="number" id="rec-amt-inp" placeholder="Minimum ₹{{ cfg.min_deposit }}" />
 
         <div style="border-top:1px dashed var(--border);padding-top:12px;margin-top:2px;">
-          <label class="lbl">2. Pay Directly via UPI App (Instant Redirect)</label>
+          <label class="lbl">Pay Directly via UPI App (Instant Redirect)</label>
           <div class="pay-app-grid">
             <button type="button" class="pay-app-btn" onclick="launchUpiApp('PhonePe', 'phonepe')">
               <span class="pay-logo-chip"><svg width="24" height="24"><use href="#logo-phonepe"/></svg></span>
@@ -1798,7 +2071,7 @@ HTML = """<!DOCTYPE html>
         </div>
 
         <div style="border-top:1px dashed var(--border);padding-top:12px;margin-top:4px;">
-          <label class="lbl">3. Or Add Fund by QR Code</label>
+          <label class="lbl">Or Add Fund by QR Code</label>
           <button type="button" class="btn btn-green" style="width:100%;" onclick="generateQrStep()">Add Fund by QR Code</button>
         </div>
       </div>
@@ -1818,94 +2091,67 @@ HTML = """<!DOCTYPE html>
 
         <label class="lbl" style="text-align:left;">Submit Your UTR Number After Payment</label>
         <input class="inp" id="rec-utr-inp" placeholder="Enter 12-digit UTR / Reference ID" />
-        <button type="button" class="btn btn-green" style="width:100%;" onclick="submitPaymentUtr()">Recharge Submitted</button>
+        <button type="button" class="btn btn-green" style="width:100%;" onclick="submitPaymentUtr()">Submit</button>
       </div>
     </section>
 
-    <!-- REDESIGNED WITHDRAWAL SECTION WITH THREE SEPARATE, WELL-ORGANIZED COMPONENTS -->
+    <!-- WITHDRAWAL SECTION (EXACT 9-POINT LAYOUT WITHOUT 1, 2, 3 NUMBERS) -->
     <section id="page-withdraw" class="page">
       <div class="sub-topbar">
         <button type="button" class="back-btn" onclick="goBackOrHome()"><svg width="18" height="18"><use href="#ico-back"/></svg></button>
         <h2 style="font-size:19px;font-weight:800;">Withdrawal</h2>
       </div>
 
+      <!-- 1. Available Balance Card -->
       <div class="card" style="background:linear-gradient(135deg,var(--primary),var(--primary-dark));color:#fff;">
         <div style="font-size:12px;opacity:0.9;">Available Income Balance</div>
         <div id="wd-page-inc" style="font-size:28px;font-weight:800;margin:4px 0;">₹0</div>
         <div style="font-size:12px;opacity:0.9;">Minimum Withdrawal: ₹{{ cfg.min_withdrawal }}</div>
       </div>
 
-      <div class="wd-section-stack">
+      <!-- 2. Initial Large "+ Add Payment Method" Card (shown when no payment method saved yet) -->
+      <div id="wd-initial-add-card" class="add-method-card" onclick="openAddPaymentPopup('upi')">
+        <span class="add-plus-big">+</span>
+        <span>Add Payment Method</span>
+      </div>
 
-        <!-- COMPONENT 1: AMOUNT INPUT BOX -->
-        <div class="wd-component-card" id="wd-comp-amount">
-          <div class="wd-component-head">
-            <span class="wd-step-badge"><span class="wd-step-num">1</span> Amount Input Box</span>
-            <span style="font-size:11px;color:var(--muted);font-weight:700;">Min ₹{{ cfg.min_withdrawal }}</span>
-          </div>
+      <!-- 5 & 6. Saved Payment Methods + Smaller "+ Add Another Payment Method" below them -->
+      <div id="wd-saved-methods-card" class="card" style="display:none;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <span style="font-size:13px;font-weight:800;">Saved Payment Methods</span>
+          <span style="font-size:11px;color:var(--primary);font-weight:800;" id="wd-selected-summary">Active</span>
+        </div>
+        <div id="saved-methods-list"></div>
+        <button type="button" class="add-more-mini-btn" onclick="openAddPaymentPopup('upi')">
+          <span class="mini-plus-circle">+</span>
+          <span>Add Payment Method</span>
+        </button>
+      </div>
 
-          <label class="lbl" for="wd-amt-inp">Enter Withdrawal Amount (₹)</label>
-          <input class="inp" type="number" id="wd-amt-inp" min="{{ cfg.min_withdrawal }}" placeholder="Enter amount (Min ₹{{ cfg.min_withdrawal }})" />
+      <!-- 7 & 8. Amount Input Box + Quick-Select Amount Buttons -->
+      <div class="card">
+        <label class="lbl" for="wd-amt-inp">Withdrawal Amount (₹)</label>
+        <input class="inp" type="number" id="wd-amt-inp" min="{{ cfg.min_withdrawal }}" placeholder="Enter amount (Min ₹{{ cfg.min_withdrawal }})" />
 
-          <div class="wd-quick-chips">
-            <button type="button" class="wd-chip" onclick="setWithdrawPreset(150)">₹150</button>
-            <button type="button" class="wd-chip" onclick="setWithdrawPreset(300)">₹300</button>
-            <button type="button" class="wd-chip" onclick="setWithdrawPreset(500)">₹500</button>
-            <button type="button" class="wd-chip" onclick="setWithdrawPreset(1000)">₹1,000</button>
-          </div>
-
-          <button type="button" class="btn btn-red" style="width:100%;" onclick="confirmWithdraw()">Submit Withdrawal Request</button>
+        <div class="grid-2" style="grid-template-columns:repeat(4, minmax(0, 1fr));gap:8px;margin-bottom:12px;">
+          <button type="button" class="btn btn-soft" style="padding:9px 4px;font-size:12px;" onclick="setWithdrawPreset(200)">₹200</button>
+          <button type="button" class="btn btn-soft" style="padding:9px 4px;font-size:12px;" onclick="setWithdrawPreset(400)">₹400</button>
+          <button type="button" class="btn btn-soft" style="padding:9px 4px;font-size:12px;" onclick="setWithdrawPreset(500)">₹500</button>
+          <button type="button" class="btn btn-soft" style="padding:9px 4px;font-size:12px;" onclick="setWithdrawPreset(1000)">₹1,000</button>
         </div>
 
-        <!-- COMPONENT 2: PAYMENT METHOD SELECTION -->
-        <div class="wd-component-card" id="wd-comp-select">
-          <div class="wd-component-head">
-            <span class="wd-step-badge"><span class="wd-step-num">2</span> Payment Method Selection</span>
-            <span style="font-size:11px;color:var(--primary);font-weight:800;" id="wd-selected-summary">None Selected</span>
-          </div>
+        <button type="button" class="btn btn-red" style="width:100%;" onclick="confirmWithdraw()">Submit</button>
+      </div>
 
-          <div id="saved-methods-list"></div>
-        </div>
-
-        <!-- COMPONENT 3: ADD PAYMENT METHOD OPTION -->
-        <div class="wd-component-card" id="wd-comp-add">
-          <div class="wd-component-head">
-            <span class="wd-step-badge"><span class="wd-step-num">3</span> <span id="pm-form-title">Add Payment Method</span></span>
-            <button type="button" id="pm-cancel-edit" onclick="cancelEditPaymentMethod()" style="display:none;background:none;border:none;color:var(--primary);font-size:11px;font-weight:800;cursor:pointer;">Cancel Edit</button>
-          </div>
-
-          <input type="hidden" id="pm-edit-id" value="" />
-          <label class="lbl" for="pm-type">Method Type</label>
-          <select class="sel" id="pm-type" onchange="switchPayMethodInputs()">
-            <option value="upi">UPI ID &amp; Holder Name</option>
-            <option value="bank">Bank Account (IFSC, Account No, Holder Name)</option>
-          </select>
-
-          <div id="pm-upi-box">
-            <label class="lbl" for="pm-upi-id">UPI ID</label>
-            <input class="inp" id="pm-upi-id" placeholder="yourname@upi" />
-            <label class="lbl" for="pm-upi-name">Account Holder Name</label>
-            <input class="inp" id="pm-upi-name" placeholder="Full name as on UPI" />
-          </div>
-
-          <div id="pm-bank-box" style="display:none;">
-            <label class="lbl" for="pm-bank-name">Account Holder Name</label>
-            <input class="inp" id="pm-bank-name" placeholder="Account holder name" />
-            <label class="lbl" for="pm-bank-acc">Account Number</label>
-            <input class="inp" id="pm-bank-acc" placeholder="Bank account number" />
-            <label class="lbl" for="pm-bank-ifsc">IFSC Code</label>
-            <input class="inp" id="pm-bank-ifsc" placeholder="e.g. HDFC0001234" />
-          </div>
-
-          <button type="button" class="btn btn-soft" style="width:100%;" id="pm-save-btn" onclick="savePaymentMethodForm()">Save Payment Method</button>
-        </div>
-
-        <!-- WITHDRAWAL STATUS & HISTORY -->
-        <div class="card" style="margin-bottom:0;">
-          <h3 style="font-size:14px;font-weight:800;margin-bottom:8px;">Withdrawal Status &amp; History</h3>
-          <div id="wd-inline-history"></div>
-        </div>
-
+      <!-- 9. Withdrawal Instructions at the Bottom -->
+      <div class="wd-instructions-card">
+        <h4>Withdrawal Instructions</h4>
+        <ul>
+          <li>Minimum withdrawal amount is <b>₹{{ cfg.min_withdrawal }}</b> per request.</li>
+          <li>Verify your UPI ID or Bank Account details carefully before submitting.</li>
+          <li>Withdrawals are processed directly to your selected payout method within 24 hours.</li>
+          <li>Ensure your Income Balance covers the requested withdrawal amount.</li>
+        </ul>
       </div>
     </section>
 
@@ -1936,7 +2182,7 @@ HTML = """<!DOCTYPE html>
       <div class="card">
         <label class="lbl">Enter Gift Code</label>
         <input class="inp" id="gift-code-field" placeholder="Enter gift code" />
-        <button type="button" class="btn btn-red" style="width:100%;margin-bottom:10px;" onclick="doGiftClaim()">Submit Gift Code</button>
+        <button type="button" class="btn btn-red" style="width:100%;margin-bottom:10px;" onclick="doGiftClaim()">Submit</button>
         <a class="btn btn-blue" style="width:100%;" href="{{ cfg.gift_channel_url }}" target="_blank" rel="noopener noreferrer">Join Gift Code Channel</a>
       </div>
       <div class="card">
@@ -1957,20 +2203,42 @@ HTML = """<!DOCTYPE html>
       </div>
     </section>
 
+    <!-- ENHANCED ANIMATED RECHARGE HISTORY -->
     <section id="page-rec-history" class="page">
       <div class="sub-topbar">
         <button type="button" class="back-btn" onclick="goBackOrHome()"><svg width="18" height="18"><use href="#ico-back"/></svg></button>
         <h2 style="font-size:19px;font-weight:800;">Recharge History</h2>
       </div>
-      <div class="card" id="rec-history-box"></div>
+      <div class="tx-summary-bar">
+        <div class="tx-stat-box">
+          <div style="font-size:11px;color:var(--muted);font-weight:700;">Total Approved</div>
+          <div id="rec-hist-total" style="font-size:19px;font-weight:800;color:var(--green);margin-top:2px;">₹0</div>
+        </div>
+        <div class="tx-stat-box">
+          <div style="font-size:11px;color:var(--muted);font-weight:700;">Total Requests</div>
+          <div id="rec-hist-count" style="font-size:19px;font-weight:800;color:var(--primary);margin-top:2px;">0</div>
+        </div>
+      </div>
+      <div id="rec-history-box"></div>
     </section>
 
+    <!-- ENHANCED ANIMATED WITHDRAWAL HISTORY -->
     <section id="page-wd-history" class="page">
       <div class="sub-topbar">
         <button type="button" class="back-btn" onclick="goBackOrHome()"><svg width="18" height="18"><use href="#ico-back"/></svg></button>
         <h2 style="font-size:19px;font-weight:800;">Withdrawal History</h2>
       </div>
-      <div class="card" id="wd-history-box"></div>
+      <div class="tx-summary-bar">
+        <div class="tx-stat-box">
+          <div style="font-size:11px;color:var(--muted);font-weight:700;">Total Withdrawn</div>
+          <div id="wd-hist-total" style="font-size:19px;font-weight:800;color:var(--primary);margin-top:2px;">₹0</div>
+        </div>
+        <div class="tx-stat-box">
+          <div style="font-size:11px;color:var(--muted);font-weight:700;">Total Requests</div>
+          <div id="wd-hist-count" style="font-size:19px;font-weight:800;color:var(--blue);margin-top:2px;">0</div>
+        </div>
+      </div>
+      <div id="wd-history-box"></div>
     </section>
 
     <section id="page-settings" class="page">
@@ -1983,7 +2251,7 @@ HTML = """<!DOCTYPE html>
         <h3 style="font-size:15px;font-weight:800;margin-bottom:10px;">Profile Details</h3>
         <label class="lbl">Display Username</label>
         <input class="inp" id="cfg-username" placeholder="Your display name" />
-        <button type="button" class="btn btn-red" style="width:100%;" onclick="saveUsernameOnly()">Save Profile Name</button>
+        <button type="button" class="btn btn-red" style="width:100%;" onclick="saveUsernameOnly()">Submit</button>
       </div>
 
       <div class="card">
@@ -1993,7 +2261,7 @@ HTML = """<!DOCTYPE html>
         <input class="inp" type="password" id="cfg-old-pass" placeholder="Enter current password" />
         <label class="lbl">New Password</label>
         <input class="inp" type="password" id="cfg-new-pass" placeholder="Enter new password" />
-        <button type="button" class="btn btn-blue" style="width:100%;" onclick="changePasswordFlow()">Update Password</button>
+        <button type="button" class="btn btn-blue" style="width:100%;" onclick="changePasswordFlow()">Submit</button>
       </div>
     </section>
 
@@ -2023,12 +2291,58 @@ HTML = """<!DOCTYPE html>
     </nav>
   </div>
 
+  <!-- ADD PAYMENT METHOD POPUP (ADD UPI & ADD BANK ACCOUNT WITH LOGOS) -->
+  <div class="popup-backdrop" id="add-pm-popup">
+    <div class="popup-card" style="text-align:left;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+        <h3 style="font-size:17px;font-weight:800;" id="pm-modal-title">Add Payment Method</h3>
+        <button type="button" onclick="closePopup('add-pm-popup')" style="background:none;border:none;font-size:20px;color:var(--muted);cursor:pointer;">&times;</button>
+      </div>
+      <p style="font-size:11.5px;color:var(--muted);">Choose how you want to receive withdrawals</p>
+
+      <input type="hidden" id="pm-edit-id" value="" />
+      <input type="hidden" id="pm-type" value="upi" />
+
+      <div class="pm-choice-grid">
+        <div class="pm-choice-card active" id="pm-choice-upi" onclick="selectPopupMethodType('upi')">
+          <svg width="38" height="38" style="display:block;margin:0 auto 6px;"><use href="#logo-upi-official"/></svg>
+          <div style="font-size:12.5px;font-weight:800;">Add UPI</div>
+        </div>
+        <div class="pm-choice-card" id="pm-choice-bank" onclick="selectPopupMethodType('bank')">
+          <svg width="38" height="38" style="display:block;margin:0 auto 6px;"><use href="#logo-bank-official"/></svg>
+          <div style="font-size:12.5px;font-weight:800;">Add Bank Account</div>
+        </div>
+      </div>
+
+      <div id="pm-upi-box">
+        <label class="lbl" for="pm-upi-id">UPI ID</label>
+        <input class="inp" id="pm-upi-id" placeholder="yourname@upi" />
+        <label class="lbl" for="pm-upi-name">Account Holder Name</label>
+        <input class="inp" id="pm-upi-name" placeholder="Full name as on UPI" />
+      </div>
+
+      <div id="pm-bank-box" style="display:none;">
+        <label class="lbl" for="pm-bank-name">Account Holder Name</label>
+        <input class="inp" id="pm-bank-name" placeholder="Account holder name" />
+        <label class="lbl" for="pm-bank-acc">Account Number</label>
+        <input class="inp" id="pm-bank-acc" placeholder="Bank account number" />
+        <label class="lbl" for="pm-bank-ifsc">IFSC Code</label>
+        <input class="inp" id="pm-bank-ifsc" placeholder="e.g. HDFC0001234" />
+      </div>
+
+      <div class="grid-2" style="margin-bottom:0;">
+        <button type="button" class="btn btn-red" onclick="savePaymentMethodForm()">Submit</button>
+        <button type="button" class="btn btn-soft" onclick="closePopup('add-pm-popup')">Cancel</button>
+      </div>
+    </div>
+  </div>
+
   <div class="popup-backdrop" id="welcome-popup">
     <div class="popup-card">
       <img src="{{ cfg.logo_url }}" onerror="this.src='{{ fallback }}'" class="auth-logo" alt="Logo" />
-      <div style="font-size:12px;color:#6E585C;font-weight:600;">Welcome to</div>
-      <div style="font-size:22px;font-weight:800;color:#C8102E;margin-top:2px;">{{ cfg.site_name }}</div>
-      <div style="background:#FFF2F4;border:1px solid #F3D2D7;border-radius:16px;padding:13px;margin:14px 0 18px;text-align:left;font-size:13px;line-height:1.75;">
+      <div style="font-size:12px;color:var(--muted);font-weight:600;">Welcome to</div>
+      <div style="font-size:22px;font-weight:800;color:var(--primary);margin-top:2px;">{{ cfg.site_name }}</div>
+      <div style="background:var(--primary-soft);border:1px solid var(--border);border-radius:16px;padding:13px;margin:14px 0 18px;text-align:left;font-size:13px;line-height:1.75;">
         <div>• Minimum Deposit Amount: <b>₹{{ cfg.min_deposit }}</b></div>
         <div>• Minimum Withdrawal Amount: <b>₹{{ cfg.min_withdrawal }}</b></div>
       </div>
@@ -2044,12 +2358,13 @@ HTML = """<!DOCTYPE html>
       <label class="lbl">Password</label>
       <input class="inp" type="password" id="adm-login-pw" placeholder="Enter Admin Password" />
       <div class="grid-2">
-        <button type="button" class="btn btn-red" onclick="submitAdminLogin()">Sign In</button>
+        <button type="button" class="btn btn-red" onclick="submitAdminLogin()">Login</button>
         <button type="button" class="btn btn-soft" onclick="closePopup('admin-auth-popup')">Cancel</button>
       </div>
     </div>
   </div>
 
+  <!-- ADMIN PANEL WITH ALL 8 REQUESTED THEMES -->
   <div class="admin-wrap" id="admin-panel">
     <div class="card" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
       <h2 style="font-size:20px;font-weight:800;color:var(--primary);">Admin Panel — Live Control</h2>
@@ -2063,7 +2378,7 @@ HTML = """<!DOCTYPE html>
         <input class="inp" id="ad-site-name" value="{{ cfg.site_name }}" />
         <label class="lbl">Logo Image URL</label>
         <input class="inp" id="ad-logo-url" value="{{ cfg.logo_url }}" />
-        <label class="lbl">Theme</label>
+        <label class="lbl">Color Theme</label>
         <select class="sel" id="ad-theme-key">
           {% for k, v in themes.items() %}
           <option value="{{ k }}" {% if cfg.theme_key == k %}selected{% endif %}>{{ v.label }}</option>
@@ -2082,7 +2397,7 @@ HTML = """<!DOCTYPE html>
         <label class="lbl">Telegram Support &amp; Gift Channel URLs</label>
         <input class="inp" id="ad-tg-sup" value="{{ cfg.telegram_support_url }}" />
         <input class="inp" id="ad-tg-gift" value="{{ cfg.gift_channel_url }}" />
-        <button type="button" class="btn btn-red" style="width:100%;" onclick="adminSaveAll()">Apply Changes Live</button>
+        <button type="button" class="btn btn-red" style="width:100%;" onclick="adminSaveAll()">Submit</button>
       </div>
 
       <div class="card">
@@ -2097,20 +2412,20 @@ HTML = """<!DOCTYPE html>
           <input class="inp" type="number" id="ad-p-total" value="600" placeholder="Total" />
           <input class="inp" type="number" id="ad-p-days" value="3" placeholder="End day" />
         </div>
-        <button type="button" class="btn btn-green" style="width:100%;margin-bottom:14px;" onclick="adminCreatePlan()">Add Plan</button>
+        <button type="button" class="btn btn-green" style="width:100%;margin-bottom:14px;" onclick="adminCreatePlan()">Submit</button>
 
         <div class="grid-2">
           <input class="inp" id="ad-g-code" placeholder="Gift Code" />
           <input class="inp" type="number" id="ad-g-amt" value="50" placeholder="Amount ₹" />
         </div>
-        <button type="button" class="btn btn-blue" style="width:100%;margin-bottom:14px;" onclick="adminCreateGift()">Generate Gift Code</button>
+        <button type="button" class="btn btn-blue" style="width:100%;margin-bottom:14px;" onclick="adminCreateGift()">Submit</button>
 
         <input class="inp" id="ad-t-title" placeholder="New Task Title" />
         <div class="grid-2">
           <input class="inp" id="ad-t-link" value="https://youtube.com" placeholder="Task URL" />
           <input class="inp" type="number" id="ad-t-rew" value="25" placeholder="Reward ₹" />
         </div>
-        <button type="button" class="btn btn-red" style="width:100%;" onclick="adminCreateTask()">Add Task</button>
+        <button type="button" class="btn btn-red" style="width:100%;" onclick="adminCreateTask()">Submit</button>
       </div>
     </div>
 
@@ -2165,12 +2480,13 @@ HTML = """<!DOCTYPE html>
       setTimeout(() => el.classList.remove("show"), 3200);
     }
 
-    async function runWithSubmitPopup(asyncAction, successText) {
+    async function runWithActionPopup(asyncAction, loadingTitle, successText) {
       if (APP.submitting) return null;
       APP.submitting = true;
       const backdrop = document.getElementById("submit-popup");
       const spinBox = document.getElementById("submit-spinner-box");
       const doneBox = document.getElementById("submit-done-box");
+      document.getElementById("submit-loading-title").textContent = loadingTitle || "Submitting...";
       spinBox.style.display = "block";
       doneBox.style.display = "none";
       backdrop.classList.add("open");
@@ -2183,9 +2499,9 @@ HTML = """<!DOCTYPE html>
           return null;
         }
         spinBox.style.display = "none";
-        document.getElementById("submit-done-msg").textContent = successText || "Submitted!";
+        document.getElementById("submit-done-msg").textContent = successText || "Completed!";
         doneBox.style.display = "block";
-        await new Promise((r) => setTimeout(r, 750));
+        await new Promise((r) => setTimeout(r, 700));
         backdrop.classList.remove("open");
         return result;
       } catch (err) {
@@ -2255,7 +2571,7 @@ HTML = """<!DOCTYPE html>
       document.getElementById("tab-reg-mode").classList.toggle("active", isReg);
       document.getElementById("tab-log-mode").classList.toggle("active", !isReg);
       document.getElementById("a-reg-fields").style.display = isReg ? "block" : "none";
-      document.getElementById("a-submit").textContent = isReg ? "Create Account" : "Sign In";
+      document.getElementById("a-submit").textContent = isReg ? "Register" : "Login";
     }
 
     document.getElementById("auth-form").addEventListener("submit", async (e) => {
@@ -2264,8 +2580,10 @@ HTML = """<!DOCTYPE html>
       err.style.display = "none";
       const isReg = APP.authMode === "register";
       const url = isReg ? "/api/register" : "/api/login";
+      const loadingLabel = isReg ? "Registering..." : "Logging in...";
+      const doneLabel = isReg ? "Registered!" : "Logged in!";
 
-      const data = await runWithSubmitPopup(async () => {
+      const data = await runWithActionPopup(async () => {
         const res = await fetch(url, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -2278,7 +2596,7 @@ HTML = """<!DOCTYPE html>
           })
         });
         return await res.json();
-      }, isReg ? "Account registered!" : "Signed in!");
+      }, loadingLabel, doneLabel);
 
       if (!data || !data.ok) {
         if (data && data.error) {
@@ -2318,9 +2636,6 @@ HTML = """<!DOCTYPE html>
         setRechargeAmount(APP.minDep);
         document.getElementById("qr-wait-card").style.display = "none";
         document.getElementById("qr-ready-card").style.display = "none";
-      }
-      if (pageId === "page-withdraw") {
-        switchPayMethodInputs();
       }
       if (push && APP.currentView !== pageId) pushViewState(pageId);
       applyViewDom(pageId);
@@ -2362,21 +2677,28 @@ HTML = """<!DOCTYPE html>
               <div class="metric-row"><span>Duration</span><span style="color:var(--text);">${p.end_days} day</span></div>
             </div>
           </div>
-          <button type="button" class="btn btn-red" style="width:100%;margin-top:11px;" onclick="buyPlan(${p.id})">Buy Now</button>
+          <button type="button" class="btn btn-red" style="width:100%;margin-top:11px;" onclick="buyPlan(${p.id}, ${p.price})">Purchase</button>
         </div>
       `).join("");
     }
 
-    async function buyPlan(id) {
-      const res = await fetch("/api/buy-plan/" + id, { method: "POST" });
-      const data = await res.json();
-      if (!data.ok) {
-        showRedToast(data.error === "Insufficient Balance" ? "Insufficient Balance" : (data.error || "Insufficient Balance"));
+    async function buyPlan(id, price) {
+      const availableFund = Number(APP.user?.available_fund || 0);
+      if (availableFund < Number(price)) {
+        showRedToast("Insufficient Balance");
         return;
       }
-      APP.user = data.user;
-      syncUI();
-      showGreenToast("Plan added to your holdings!");
+
+      const data = await runWithActionPopup(async () => {
+        const res = await fetch("/api/buy-plan/" + id, { method: "POST" });
+        return await res.json();
+      }, "Processing Purchase...", "Purchase Successful!");
+
+      if (data && data.ok) {
+        APP.user = data.user;
+        syncUI();
+        showGreenToast("Plan added to your holdings!");
+      }
     }
 
     function renderTasks() {
@@ -2394,7 +2716,7 @@ HTML = """<!DOCTYPE html>
               </div>
             </div>
             <button type="button" class="btn ${done ? 'btn-soft' : 'btn-green'}" style="width:100%;" onclick="completeTaskUrl(${t.id}, '${t.action_link.replace(/'/g, "\\'")}')">
-              Complete Task
+              Submit
             </button>
           </div>
         `;
@@ -2403,10 +2725,10 @@ HTML = """<!DOCTYPE html>
 
     async function completeTaskUrl(tid, url) {
       if (url) window.open(url, "_blank", "noopener,noreferrer");
-      const data = await runWithSubmitPopup(async () => {
+      const data = await runWithActionPopup(async () => {
         const res = await fetch("/api/task-complete/" + tid, { method: "POST" });
         return await res.json();
-      }, "Task completed!");
+      }, "Submitting...", "Task completed!");
 
       if (data && data.ok) {
         APP.user = data.user;
@@ -2493,14 +2815,14 @@ HTML = """<!DOCTYPE html>
       const amt = Number(document.getElementById("rec-amt-inp").value);
       const utr = document.getElementById("rec-utr-inp").value.trim();
 
-      const data = await runWithSubmitPopup(async () => {
+      const data = await runWithActionPopup(async () => {
         const res = await fetch("/api/recharge-utr", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ amount: amt, utr })
         });
         return await res.json();
-      }, "Recharge Submitted!");
+      }, "Submitting...", "Recharge Submitted!");
 
       if (data && data.ok) {
         APP.user = data.user;
@@ -2511,21 +2833,33 @@ HTML = """<!DOCTYPE html>
       }
     }
 
-    function switchPayMethodInputs() {
-      const m = document.getElementById("pm-type").value;
-      document.getElementById("pm-upi-box").style.display = m === "upi" ? "block" : "none";
-      document.getElementById("pm-bank-box").style.display = m === "bank" ? "block" : "none";
+    /* WITHDRAWAL POPUP & PAYMENT METHOD HANDLERS */
+    function openAddPaymentPopup(defaultType = "upi") {
+      document.getElementById("pm-edit-id").value = "";
+      document.getElementById("pm-modal-title").textContent = "Add Payment Method";
+      document.getElementById("pm-upi-id").value = "";
+      document.getElementById("pm-upi-name").value = "";
+      document.getElementById("pm-bank-name").value = "";
+      document.getElementById("pm-bank-acc").value = "";
+      document.getElementById("pm-bank-ifsc").value = "";
+      selectPopupMethodType(defaultType);
+      document.getElementById("add-pm-popup").classList.add("open");
+    }
+
+    function selectPopupMethodType(mtype) {
+      document.getElementById("pm-type").value = mtype;
+      document.getElementById("pm-choice-upi").classList.toggle("active", mtype === "upi");
+      document.getElementById("pm-choice-bank").classList.toggle("active", mtype === "bank");
+      document.getElementById("pm-upi-box").style.display = mtype === "upi" ? "block" : "none";
+      document.getElementById("pm-bank-box").style.display = mtype === "bank" ? "block" : "none";
     }
 
     function startEditPaymentMethod(methodId) {
       const m = (APP.user?.payment_methods || []).find((x) => x.id === methodId);
       if (!m) return;
       document.getElementById("pm-edit-id").value = m.id;
-      document.getElementById("pm-form-title").textContent = "Edit Payment Method";
-      document.getElementById("pm-cancel-edit").style.display = "inline";
-      document.getElementById("pm-save-btn").textContent = "Update Payment Method";
-      document.getElementById("pm-type").value = m.type || "upi";
-      switchPayMethodInputs();
+      document.getElementById("pm-modal-title").textContent = "Edit Payment Method";
+      selectPopupMethodType(m.type || "upi");
       if (m.type === "bank") {
         document.getElementById("pm-bank-name").value = m.holder || "";
         document.getElementById("pm-bank-acc").value = m.account || "";
@@ -2534,24 +2868,12 @@ HTML = """<!DOCTYPE html>
         document.getElementById("pm-upi-id").value = m.upi_id || "";
         document.getElementById("pm-upi-name").value = m.holder || "";
       }
-      document.getElementById("wd-comp-add").scrollIntoView({ behavior: "smooth", block: "center" });
-    }
-
-    function cancelEditPaymentMethod() {
-      document.getElementById("pm-edit-id").value = "";
-      document.getElementById("pm-form-title").textContent = "Add Payment Method";
-      document.getElementById("pm-cancel-edit").style.display = "none";
-      document.getElementById("pm-save-btn").textContent = "Save Payment Method";
-      document.getElementById("pm-upi-id").value = "";
-      document.getElementById("pm-upi-name").value = "";
-      document.getElementById("pm-bank-name").value = "";
-      document.getElementById("pm-bank-acc").value = "";
-      document.getElementById("pm-bank-ifsc").value = "";
+      document.getElementById("add-pm-popup").classList.add("open");
     }
 
     async function savePaymentMethodForm() {
       const editId = document.getElementById("pm-edit-id").value;
-      const data = await runWithSubmitPopup(async () => {
+      const data = await runWithActionPopup(async () => {
         const res = await fetch("/api/payment-method", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -2566,11 +2888,11 @@ HTML = """<!DOCTYPE html>
           })
         });
         return await res.json();
-      }, editId ? "Payment method updated!" : "Payment method saved!");
+      }, "Submitting...", editId ? "Payment method updated!" : "Payment method added!");
 
       if (data && data.ok) {
         APP.user = data.user;
-        cancelEditPaymentMethod();
+        closePopup("add-pm-popup");
         syncUI();
       }
     }
@@ -2590,27 +2912,39 @@ HTML = """<!DOCTYPE html>
 
     function renderSavedMethods() {
       const methods = APP.user?.payment_methods || [];
+      const initCard = document.getElementById("wd-initial-add-card");
+      const savedCard = document.getElementById("wd-saved-methods-card");
+
+      if (!methods.length) {
+        initCard.style.display = "flex";
+        savedCard.style.display = "none";
+        return;
+      }
+
+      initCard.style.display = "none";
+      savedCard.style.display = "block";
+
       const selId = APP.user?.selected_method_id || "";
       const chosen = methods.find((m) => m.id === selId) || methods[0];
-      document.getElementById("wd-selected-summary").textContent = chosen
-        ? `${chosen.label}`
-        : "None Selected";
+      document.getElementById("wd-selected-summary").textContent = chosen ? chosen.label : "Active";
 
-      document.getElementById("saved-methods-list").innerHTML = methods.length ? methods.map((m) => {
+      document.getElementById("saved-methods-list").innerHTML = methods.map((m) => {
         const active = m.id === (chosen && chosen.id);
+        const logoSym = m.type === "bank" ? "#logo-bank-official" : "#logo-upi-official";
         return `
           <div class="saved-method-card ${active ? 'selected' : ''}" onclick="pickPaymentMethod('${m.id}')">
+            <svg width="34" height="34" style="flex-shrink:0;"><use href="${logoSym}"/></svg>
             <div style="min-width:0;flex:1;">
-              <div style="font-size:12px;font-weight:800;">${m.label}</div>
+              <div style="font-size:12.5px;font-weight:800;">${m.label}</div>
               <div style="font-size:11px;color:var(--muted);">${m.detail}</div>
             </div>
-            <div style="display:flex;align-items:center;gap:8px;">
+            <div style="display:flex;align-items:center;gap:6px;">
               <button type="button" onclick="event.stopPropagation();startEditPaymentMethod('${m.id}')" style="background:var(--card);border:1px solid var(--border);color:var(--text);font-size:10.5px;font-weight:800;padding:4px 8px;border-radius:8px;cursor:pointer;">Edit</button>
               <span style="font-size:11px;font-weight:800;color:${active ? 'var(--primary)' : 'var(--muted)'};">${active ? 'Active' : 'Select'}</span>
             </div>
           </div>
         `;
-      }).join("") : `<div style="font-size:12px;color:var(--muted);">No saved payment methods yet. Use Component 3 below to add one.</div>`;
+      }).join("");
     }
 
     async function confirmWithdraw() {
@@ -2623,21 +2957,21 @@ HTML = """<!DOCTYPE html>
         return;
       }
       if (!chosen) {
-        showRedToast("Please add and select a payment method in Component 2 & 3 first.");
+        showRedToast("Please add a payment method first.");
         return;
       }
       if (!window.confirm(`Confirm withdrawal of ₹${amt} to ${chosen.label}?`)) {
         return;
       }
 
-      const data = await runWithSubmitPopup(async () => {
+      const data = await runWithActionPopup(async () => {
         const res = await fetch("/api/withdraw", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ amount: amt })
         });
         return await res.json();
-      }, "Withdrawal submitted!");
+      }, "Submitting...", "Withdrawal submitted!");
 
       if (data && data.ok) {
         APP.user = data.user;
@@ -2648,10 +2982,10 @@ HTML = """<!DOCTYPE html>
     }
 
     async function doDailyClaim() {
-      const data = await runWithSubmitPopup(async () => {
+      const data = await runWithActionPopup(async () => {
         const res = await fetch("/api/daily-bonus", { method: "POST" });
         return await res.json();
-      }, "Bonus claimed!");
+      }, "Submitting...", "Bonus claimed!");
 
       if (data && data.ok) {
         APP.user = data.user;
@@ -2662,14 +2996,14 @@ HTML = """<!DOCTYPE html>
 
     async function doGiftClaim() {
       const code = document.getElementById("gift-code-field").value;
-      const data = await runWithSubmitPopup(async () => {
+      const data = await runWithActionPopup(async () => {
         const res = await fetch("/api/gift-claim", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ code })
         });
         return await res.json();
-      }, "Gift code applied!");
+      }, "Submitting...", "Gift code applied!");
 
       if (data && data.ok) {
         APP.user = data.user;
@@ -2680,14 +3014,14 @@ HTML = """<!DOCTYPE html>
     }
 
     async function saveUsernameOnly() {
-      const data = await runWithSubmitPopup(async () => {
+      const data = await runWithActionPopup(async () => {
         const res = await fetch("/api/settings/profile", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ username: document.getElementById("cfg-username").value })
         });
         return await res.json();
-      }, "Profile saved!");
+      }, "Submitting...", "Profile saved!");
 
       if (data && data.ok) {
         APP.user = data.user;
@@ -2697,7 +3031,7 @@ HTML = """<!DOCTYPE html>
     }
 
     async function changePasswordFlow() {
-      const data = await runWithSubmitPopup(async () => {
+      const data = await runWithActionPopup(async () => {
         const res = await fetch("/api/settings/password", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -2707,7 +3041,7 @@ HTML = """<!DOCTYPE html>
           })
         });
         return await res.json();
-      }, "Password updated!");
+      }, "Submitting...", "Password updated!");
 
       if (data && data.ok) {
         document.getElementById("cfg-old-pass").value = "";
@@ -2720,7 +3054,7 @@ HTML = """<!DOCTYPE html>
     function closePopup(id) { document.getElementById(id).classList.remove("open"); }
 
     async function submitAdminLogin() {
-      const data = await runWithSubmitPopup(async () => {
+      const data = await runWithActionPopup(async () => {
         const res = await fetch("/api/admin/login", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -2730,7 +3064,7 @@ HTML = """<!DOCTYPE html>
           })
         });
         return await res.json();
-      }, "Admin signed in!");
+      }, "Logging in...", "Logged in!");
 
       if (data && data.ok) {
         closePopup("admin-auth-popup");
@@ -2798,65 +3132,89 @@ HTML = """<!DOCTYPE html>
     }
 
     async function adminSaveAll() {
-      await fetch("/api/admin/config", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          site_name: document.getElementById("ad-site-name").value,
-          logo_url: document.getElementById("ad-logo-url").value,
-          theme_key: document.getElementById("ad-theme-key").value,
-          upi_id: document.getElementById("ad-upi-id").value,
-          upi_payee_name: document.getElementById("ad-upi-name").value || "Kit Kat",
-          min_deposit: Number(document.getElementById("ad-min-dep").value),
-          min_withdrawal: Number(document.getElementById("ad-min-wd").value),
-          telegram_support_url: document.getElementById("ad-tg-sup").value,
-          gift_channel_url: document.getElementById("ad-tg-gift").value
-        })
-      });
-      window.location.reload();
+      const data = await runWithActionPopup(async () => {
+        const res = await fetch("/api/admin/config", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            site_name: document.getElementById("ad-site-name").value,
+            logo_url: document.getElementById("ad-logo-url").value,
+            theme_key: document.getElementById("ad-theme-key").value,
+            upi_id: document.getElementById("ad-upi-id").value,
+            upi_payee_name: document.getElementById("ad-upi-name").value || "Kit Kat",
+            min_deposit: Number(document.getElementById("ad-min-dep").value),
+            min_withdrawal: Number(document.getElementById("ad-min-wd").value),
+            telegram_support_url: document.getElementById("ad-tg-sup").value,
+            gift_channel_url: document.getElementById("ad-tg-gift").value
+          })
+        });
+        return await res.json();
+      }, "Submitting...", "Theme & settings saved!");
+
+      if (data && data.ok) {
+        window.location.reload();
+      }
     }
 
     async function adminCreatePlan() {
-      await fetch("/api/admin/plan", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: document.getElementById("ad-p-title").value || "New Plan",
-          description: document.getElementById("ad-p-desc").value || "Curated edition item.",
-          image_url: document.getElementById("ad-p-img").value,
-          category: document.getElementById("ad-p-cat").value,
-          price: Number(document.getElementById("ad-p-price").value),
-          daily_income: Number(document.getElementById("ad-p-daily").value),
-          total_income: Number(document.getElementById("ad-p-total").value),
-          end_days: Number(document.getElementById("ad-p-days").value)
-        })
-      });
-      window.location.reload();
+      const data = await runWithActionPopup(async () => {
+        const res = await fetch("/api/admin/plan", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title: document.getElementById("ad-p-title").value || "New Plan",
+            description: document.getElementById("ad-p-desc").value || "Curated edition item.",
+            image_url: document.getElementById("ad-p-img").value,
+            category: document.getElementById("ad-p-cat").value,
+            price: Number(document.getElementById("ad-p-price").value),
+            daily_income: Number(document.getElementById("ad-p-daily").value),
+            total_income: Number(document.getElementById("ad-p-total").value),
+            end_days: Number(document.getElementById("ad-p-days").value)
+          })
+        });
+        return await res.json();
+      }, "Submitting...", "Plan added!");
+
+      if (data && data.ok) {
+        window.location.reload();
+      }
     }
 
     async function adminCreateGift() {
-      await fetch("/api/admin/gift", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          code: document.getElementById("ad-g-code").value,
-          amount: Number(document.getElementById("ad-g-amt").value)
-        })
-      });
-      showGreenToast("Gift code created!");
+      const data = await runWithActionPopup(async () => {
+        const res = await fetch("/api/admin/gift", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            code: document.getElementById("ad-g-code").value,
+            amount: Number(document.getElementById("ad-g-amt").value)
+          })
+        });
+        return await res.json();
+      }, "Submitting...", "Gift code created!");
+
+      if (data && data.ok) {
+        showGreenToast("Gift code created!");
+      }
     }
 
     async function adminCreateTask() {
-      await fetch("/api/admin/task", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: document.getElementById("ad-t-title").value || "New Task",
-          action_link: document.getElementById("ad-t-link").value,
-          reward_amount: Number(document.getElementById("ad-t-rew").value)
-        })
-      });
-      window.location.reload();
+      const data = await runWithActionPopup(async () => {
+        const res = await fetch("/api/admin/task", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title: document.getElementById("ad-t-title").value || "New Task",
+            action_link: document.getElementById("ad-t-link").value,
+            reward_amount: Number(document.getElementById("ad-t-rew").value)
+          })
+        });
+        return await res.json();
+      }, "Submitting...", "Task added!");
+
+      if (data && data.ok) {
+        window.location.reload();
+      }
     }
 
     function closeAdminPanel() {
@@ -2925,16 +3283,49 @@ HTML = """<!DOCTYPE html>
       document.getElementById("wd-page-inc").textContent = "₹" + u.income_balance;
       document.getElementById("cfg-username").value = u.username;
 
-      const recHtml = u.recharges.length ? u.recharges.map((r) =>
-        `<div class="row-line"><div><b>₹${r.amount}</b> · UTR: ${r.utr}<br><span style="color:var(--muted);">${r.at}</span></div><span class="${statusBadgeClass(r.status)}">${r.status}</span></div>`
-      ).join("") : `<div style="font-size:12px;color:var(--muted);">No recharge history yet.</div>`;
-      document.getElementById("rec-history-box").innerHTML = recHtml;
+      /* Animated Recharge History */
+      const approvedRecSum = u.recharges.filter((r) => r.status === "Approved").reduce((acc, r) => acc + Number(r.amount || 0), 0);
+      document.getElementById("rec-hist-total").textContent = "₹" + approvedRecSum;
+      document.getElementById("rec-hist-count").textContent = u.recharges.length;
+      document.getElementById("rec-history-box").innerHTML = u.recharges.length ? u.recharges.map((r, idx) => `
+        <div class="tx-card" style="animation-delay:${idx * 0.05}s;">
+          <div class="tx-left">
+            <div class="tx-icon-box" style="background:#DCFCE7;color:var(--green);">
+              <svg width="20" height="20"><use href="#ico-deposit-distinct"/></svg>
+            </div>
+            <div class="tx-meta">
+              <div class="tx-title">${r.method || "UPI / QR Deposit"}</div>
+              <div class="tx-sub">UTR: ${r.utr} · ${r.at}</div>
+            </div>
+          </div>
+          <div class="tx-right">
+            <div class="tx-amt" style="color:var(--green);">+₹${r.amount}</div>
+            <span class="${statusBadgeClass(r.status)}">${r.status}</span>
+          </div>
+        </div>
+      `).join("") : `<div class="empty-state-box">No recharge transactions yet.</div>`;
 
-      const wdHtml = u.withdrawals.length ? u.withdrawals.map((w) =>
-        `<div class="row-line"><div><b>₹${w.amount}</b> · ${w.method}<br><span style="color:var(--muted);">${w.at}</span></div><span class="${statusBadgeClass(w.status)}">${w.status}</span></div>`
-      ).join("") : `<div style="font-size:12px;color:var(--muted);">No withdrawal history yet.</div>`;
-      document.getElementById("wd-history-box").innerHTML = wdHtml;
-      document.getElementById("wd-inline-history").innerHTML = wdHtml;
+      /* Animated Withdrawal History */
+      const approvedWdSum = u.withdrawals.filter((w) => w.status === "Approved").reduce((acc, w) => acc + Number(w.amount || 0), 0);
+      document.getElementById("wd-hist-total").textContent = "₹" + approvedWdSum;
+      document.getElementById("wd-hist-count").textContent = u.withdrawals.length;
+      document.getElementById("wd-history-box").innerHTML = u.withdrawals.length ? u.withdrawals.map((w, idx) => `
+        <div class="tx-card" style="animation-delay:${idx * 0.05}s;">
+          <div class="tx-left">
+            <div class="tx-icon-box" style="background:var(--primary-soft);color:var(--primary);">
+              <svg width="20" height="20"><use href="#ico-withdraw-distinct"/></svg>
+            </div>
+            <div class="tx-meta">
+              <div class="tx-title">${w.method}</div>
+              <div class="tx-sub">${w.at}</div>
+            </div>
+          </div>
+          <div class="tx-right">
+            <div class="tx-amt" style="color:var(--primary);">-₹${w.amount}</div>
+            <span class="${statusBadgeClass(w.status)}">${w.status}</span>
+          </div>
+        </div>
+      `).join("") : `<div class="empty-state-box">No withdrawal requests yet.</div>`;
 
       document.getElementById("bonus-log-list").innerHTML = u.bonuses.length ? u.bonuses.map((b) =>
         `<div class="row-line"><span style="color:var(--green);font-weight:800;">+₹${b.amount}</span><span>${b.at}</span></div>`
@@ -3083,16 +3474,17 @@ def api_buy_plan(pid):
     p = db.session.get(Plan, pid)
     if not p:
         return jsonify({"ok": False, "error": "Plan not found."}), 404
-    spendable = u.recharge_balance + u.available_fund
-    if spendable < p.price:
+
+    if u.available_fund < p.price:
         return jsonify({"ok": False, "error": "Insufficient Balance"}), 400
 
+    u.available_fund -= p.price
     if u.recharge_balance >= p.price:
         u.recharge_balance -= p.price
     else:
         rem = p.price - u.recharge_balance
         u.recharge_balance = 0
-        u.available_fund = max(0, u.available_fund - rem)
+        u.income_balance = max(0, u.income_balance - rem)
 
     u.total_invested += p.price
     u.income_balance += p.daily_income
