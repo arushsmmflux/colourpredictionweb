@@ -546,6 +546,9 @@ HTML = """<!DOCTYPE html>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>{{ cfg.site_name }}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
   <style>
     :root {
       --primary: {{ th.primary }};
@@ -573,15 +576,24 @@ HTML = """<!DOCTYPE html>
     }
 
     html, body {
+      width: 100%;
       max-width: 100%;
+      min-height: 100dvh;
       overflow-x: hidden;
-      overscroll-behavior-y: none;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior-y: contain;
       background: var(--bg);
       color: var(--text);
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      letter-spacing: -0.01em;
       -webkit-font-smoothing: antialiased;
       -webkit-text-size-adjust: 100%;
       touch-action: pan-y;
+    }
+
+    input, button, select, textarea {
+      font-family: inherit;
     }
 
     /* Custom Pull-to-Refresh & Top Refresh Pill */
@@ -653,6 +665,16 @@ HTML = """<!DOCTYPE html>
       outline-offset: 2px;
     }
 
+    @keyframes authReveal {
+      0% { opacity: 0; transform: translate3d(0, 26px, 0) scale(0.97); }
+      100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+    }
+
+    @keyframes floatSlow {
+      0%, 100% { transform: translate3d(0, 0, 0); }
+      50% { transform: translate3d(0, -5px, 0); }
+    }
+
     .auth-page {
       min-height: 100dvh;
       width: 100%;
@@ -662,70 +684,107 @@ HTML = """<!DOCTYPE html>
       background-repeat: no-repeat;
       position: relative;
       display: flex;
+      flex-direction: column;
       align-items: center;
-      justify-content: center;
-      padding: 20px 14px;
+      justify-content: flex-end;
+      padding: 28px 0 0;
     }
 
     .auth-scrim {
       position: absolute;
       inset: 0;
-      background: linear-gradient(160deg, rgba(16, 12, 18, 0.76), rgba(30, 20, 40, 0.56));
-      
+      background: linear-gradient(
+        180deg,
+        rgba(10, 8, 12, 0.24) 0%,
+        rgba(12, 9, 14, 0.58) 40%,
+        rgba(12, 9, 14, 0.90) 76%,
+        rgba(10, 8, 12, 0.98) 100%
+      );
     }
 
     .auth-sheet {
       position: relative;
       z-index: 2;
       width: 100%;
-      max-width: 410px;
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 26px;
-      padding: 24px 20px;
-      box-shadow: 0 22px 54px rgba(0, 0, 0, 0.36);
-      color: var(--text);
-      animation: popIn 0.25s ease-out;
+      max-width: 480px;
+      background: linear-gradient(180deg, rgba(22, 18, 24, 0.54) 0%, rgba(14, 11, 16, 0.88) 100%);
+      -webkit-backdrop-filter: blur(18px);
+      backdrop-filter: blur(18px);
+      border-top: 1px solid rgba(255, 255, 255, 0.2);
+      border-top-left-radius: 32px;
+      border-top-right-radius: 32px;
+      padding: 26px 22px 34px;
+      box-shadow: 0 -16px 48px rgba(0, 0, 0, 0.45);
+      color: #FFFFFF;
+      animation: authReveal 0.44s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    .auth-sheet .lbl {
+      color: rgba(255, 255, 255, 0.78);
+      font-size: 11px;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+
+    .auth-sheet .inp {
+      background: rgba(255, 255, 255, 0.09);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      color: #FFFFFF;
+      border-radius: 14px;
+      padding: 12px 14px;
+      font-size: 14px;
+    }
+
+    .auth-sheet .inp::placeholder {
+      color: rgba(255, 255, 255, 0.45);
+    }
+
+    .auth-sheet .inp:focus {
+      background: rgba(255, 255, 255, 0.14);
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.12);
     }
 
     .auth-logo {
-      width: 72px;
-      height: 72px;
-      border-radius: 20px;
+      width: 68px;
+      height: 68px;
+      border-radius: 22px;
       object-fit: contain;
-      background: var(--bg);
-      border: 2px solid var(--border);
+      background: rgba(255, 255, 255, 0.12);
+      border: 1.5px solid rgba(255, 255, 255, 0.28);
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.32);
       display: block;
       margin: 0 auto 10px;
+      animation: floatSlow 3.6s ease-in-out infinite;
     }
 
     .mode-switch {
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: 6px;
-      background: var(--bg);
+      background: rgba(255, 255, 255, 0.08);
       padding: 4px;
-      border-radius: 14px;
-      border: 1px solid var(--border);
-      margin-bottom: 14px;
+      border-radius: 15px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      margin-bottom: 16px;
     }
 
     .mode-tab {
       border: none;
       background: transparent;
-      padding: 9px 10px;
+      padding: 10px 10px;
       border-radius: 11px;
       font-weight: 800;
       font-size: 13px;
-      color: var(--muted);
+      color: rgba(255, 255, 255, 0.65);
       cursor: pointer;
-      transition: background 0.18s ease, color 0.18s ease, transform 0.12s ease;
+      transition: background 0.2s ease, color 0.2s ease, transform 0.12s ease;
     }
 
     .mode-tab.active {
-      background: var(--primary);
+      background: linear-gradient(135deg, var(--primary), var(--primary-dark));
       color: #fff;
-      box-shadow: var(--shadow-btn);
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
     }
 
     .mode-tab:active {
@@ -1928,8 +1987,8 @@ HTML = """<!DOCTYPE html>
     <div class="auth-scrim"></div>
     <div class="auth-sheet">
       <img src="{{ cfg.logo_url }}" onerror="this.src='{{ fallback }}'" class="auth-logo" alt="Logo" />
-      <h1 style="text-align:center;font-size:22px;font-weight:800;">{{ cfg.site_name }}</h1>
-      <p style="text-align:center;font-size:12px;color:var(--muted);margin:4px 0 14px;">Classic rewards &amp; permanent member access</p>
+      <h1 style="text-align:center;font-size:23px;font-weight:800;letter-spacing:-0.02em;color:#fff;">{{ cfg.site_name }}</h1>
+      <p style="text-align:center;font-size:12.5px;color:rgba(255,255,255,0.72);margin:4px 0 16px;">Classic rewards &amp; permanent member access</p>
 
       <div class="mode-switch">
         <button type="button" class="mode-tab active" id="tab-reg-mode" onclick="setAuthMode('register')">Register</button>
@@ -1954,7 +2013,7 @@ HTML = """<!DOCTYPE html>
         </div>
 
         <div style="display:flex;align-items:center;margin-bottom:14px;">
-          <label style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--muted);">
+          <label style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:rgba(255,255,255,0.8);">
             <input type="checkbox" id="a-rem" checked /> Keep me signed in
           </label>
         </div>
@@ -1963,14 +2022,14 @@ HTML = """<!DOCTYPE html>
       </form>
 
       <div style="margin-top:14px;text-align:center;">
-        <button type="button" onclick="openAdminScreen()" style="background:none;border:none;font-size:11px;font-weight:700;color:var(--muted);cursor:pointer;text-decoration:underline;">Admin Sign In</button>
+        <button type="button" onclick="openAdminScreen()" style="background:none;border:none;font-size:11.5px;font-weight:700;color:rgba(255,255,255,0.68);cursor:pointer;text-decoration:underline;">Admin Sign In</button>
       </div>
     </div>
   </div>
 
   <div class="shell" id="main-shell" style="display:none;">
     <section id="page-home" class="page active">
-      <div class="home-top-red-bar">
+      <div class="home-top-red-bar" style="animation: slideUpItem 0.3s ease-out both;">
         <div class="home-user-meta">
           <div class="home-user-name" id="home-bar-name">Member</div>
           <div class="home-user-bal" id="home-bar-bal">Available Fund: ₹0</div>
@@ -2650,24 +2709,23 @@ HTML = """<!DOCTYPE html>
       }
     }
 
-    /* Prevent Pinch Zoom & Double-Tap Zoom on Android/iOS */
+    /* Prevent Pinch-to-Zoom & Ctrl+Wheel Zoom without blocking vertical scrolling */
     document.addEventListener("gesturestart", (e) => e.preventDefault(), { passive: false });
     document.addEventListener("gesturechange", (e) => e.preventDefault(), { passive: false });
     document.addEventListener("gestureend", (e) => e.preventDefault(), { passive: false });
-    document.addEventListener("touchmove", (e) => {
-      if (e.touches && e.touches.length > 1) e.preventDefault();
-    }, { passive: false });
-    let lastTouchEnd = 0;
-    document.addEventListener("touchend", (e) => {
-      const now = Date.now();
-      if (now - lastTouchEnd <= 280) e.preventDefault();
-      lastTouchEnd = now;
+    document.addEventListener("wheel", (e) => {
+      if (e.ctrlKey) e.preventDefault();
     }, { passive: false });
 
-    /* Custom In-App Pull-to-Refresh & Button Refresh (Replaces Browser Refresh) */
+    /* Custom In-App Swipe-Down Pull-to-Refresh & Button Refresh */
     let ptrStartY = 0;
+    let ptrCurrentPull = 0;
     let ptrPulling = false;
     let ptrRefreshing = false;
+
+    function getScrollTop() {
+      return window.pageYOffset || document.documentElement.scrollTop || document.body.scrollTop || 0;
+    }
 
     async function triggerCustomRefresh() {
       if (ptrRefreshing) return;
@@ -2681,15 +2739,20 @@ HTML = """<!DOCTYPE html>
       ptrEl.style.transform = "translate3d(-50%, 16px, 0)";
 
       try {
-        const res = await fetch("/api/state", { cache: "no-store" });
-        const d = await res.json();
-        if (d && d.ok) {
-          APP.user = d.user;
-          if (d.plans) APP.plans = d.plans;
-          if (d.tasks) APP.tasks = d.tasks;
-          renderPlans();
-          syncUI();
-          showGreenToast("Updated!");
+        if (!APP.user) {
+          await new Promise((r) => setTimeout(r, 450));
+          showGreenToast("Refreshed!");
+        } else {
+          const res = await fetch("/api/state", { cache: "no-store" });
+          const d = await res.json();
+          if (d && d.ok) {
+            APP.user = d.user;
+            if (d.plans) APP.plans = d.plans;
+            if (d.tasks) APP.tasks = d.tasks;
+            renderPlans();
+            syncUI();
+            showGreenToast("Updated!");
+          }
         }
       } catch (_) {
         showRedToast("Could not refresh.");
@@ -2699,43 +2762,52 @@ HTML = """<!DOCTYPE html>
           ptrEl.classList.remove("visible");
           if (topBtn) topBtn.classList.remove("spinning");
           ptrRefreshing = false;
+          ptrCurrentPull = 0;
         }, 420);
       }
     }
 
     document.addEventListener("touchstart", (e) => {
-      if (window.scrollY <= 0 && e.touches.length === 1 && !ptrRefreshing) {
+      if (e.touches && e.touches.length === 1 && getScrollTop() <= 1 && !ptrRefreshing) {
         ptrStartY = e.touches[0].clientY;
+        ptrCurrentPull = 0;
         ptrPulling = true;
+      } else {
+        ptrPulling = false;
       }
     }, { passive: true });
 
     document.addEventListener("touchmove", (e) => {
+      if (e.touches && e.touches.length > 1) {
+        e.preventDefault();
+        ptrPulling = false;
+        return;
+      }
       if (!ptrPulling || ptrRefreshing) return;
       const dy = e.touches[0].clientY - ptrStartY;
-      if (dy > 12 && window.scrollY <= 0) {
-        const pull = Math.min(dy * 0.45, 72);
+      if (dy > 14 && getScrollTop() <= 1) {
+        ptrCurrentPull = Math.min(dy * 0.48, 76);
         const ptrEl = document.getElementById("ptr-indicator");
         const ptrTxt = document.getElementById("ptr-text");
         ptrEl.classList.add("visible");
-        ptrEl.style.transform = `translate3d(-50%, ${pull - 48}px, 0)`;
-        ptrTxt.textContent = pull >= 56 ? "Release to refresh" : "Pull to refresh";
+        ptrEl.style.transform = `translate3d(-50%, ${ptrCurrentPull - 48}px, 0)`;
+        ptrTxt.textContent = ptrCurrentPull >= 54 ? "Release to refresh" : "Swipe down to refresh";
+      } else if (dy < 0) {
+        ptrPulling = false;
       }
-    }, { passive: true });
+    }, { passive: false });
 
-    document.addEventListener("touchend", (e) => {
+    document.addEventListener("touchend", () => {
       if (!ptrPulling || ptrRefreshing) return;
       ptrPulling = false;
       const ptrEl = document.getElementById("ptr-indicator");
-      const currentTransform = ptrEl.style.transform || "";
-      const match = currentTransform.match(/translate3d\(-50%,\s*([\d.-]+)px/);
-      const yVal = match ? parseFloat(match[1]) : -70;
-      if (yVal >= 8) {
+      if (ptrCurrentPull >= 54) {
         triggerCustomRefresh();
       } else {
         ptrEl.style.transform = "translate3d(-50%, -70px, 0)";
         ptrEl.classList.remove("visible");
       }
+      ptrCurrentPull = 0;
     }, { passive: true });
 
     function init() {
