@@ -1,2348 +1,4174 @@
+import json
 import os
-import sqlite3
 import random
-import string
-import urllib.parse
+import re
 from datetime import datetime, timedelta
-from functools import wraps
-from flask import Flask, request, session, redirect, url_for, render_template_string, jsonify
 
-app = Flask(__name__)
-app.secret_key = os.environ.get("SECRET_KEY", "kitkat_rewards_super_secret_key_2026")
-DB_PATH = os.environ.get("DB_PATH", "kitkat_rewards.db")
+from flask import Flask, jsonify, render_template_string, request, session
+from flask_sqlalchemy import SQLAlchemy
+from werkzeug.security import check_password_hash, generate_password_hash
 
 # ==============================================================================
-# TOP-LEVEL CONFIGURATION (EDITABLE SETTINGS)
+# TOP-LEVEL CONFIGURATION & LIVE ACTIVITY DATA (EDIT HERE)
 # ==============================================================================
-CONFIG = {
-    "SITE_NAME": "Kit Kat Rewards",
-    "CURRENCY": "₹",
-    "MIN_INVESTMENT": 220,
-    "SIGNUP_BONUS": 20,
-    "ADMIN_PASSWORD": os.environ.get("ADMIN_PASSWORD", "admin123"),
-    "UPI_ID": "kitkatrewards@upi",
-    "UPI_PAYEE_NAME": "Kit Kat Rewards",
-    "RANDOM_POPUP_DELAY_MS": 120000,  # 2 minutes (120,000 ms)
-    "BANNERS": [
-        "https://ibb.co/Nd1c6KdN",
-        "https://ibb.co/DggJRs03",
-        "https://ibb.co/3mRr9kRb",
-        "https://ibb.co/MkCxWC28",
-    ],
-    "DEFAULT_PRODUCTS": [
-        {
-            "id": 1,
-            "name": "Kit Kat Starter Vault",
-            "image": "https://ibb.co/vCQqPgxp",
-            "price": 220,
-            "daily_return": 35,
-            "days": 15,
-            "badge": "Best Product of Today",
-            "description": "Entry-level high-yield daily reward plan with instant daily settlement."
-        },
-        {
-            "id": 2,
-            "name": "Kit Kat Silver Crisp",
-            "image": "https://ibb.co/FLydCTt1",
-            "price": 550,
-            "daily_return": 90,
-            "days": 15,
-            "badge": "Most Popular Choice",
-            "description": "Balanced growth plan engineered for consistent daily payouts."
-        },
-        {
-            "id": 3,
-            "name": "Kit Kat Golden Wafer",
-            "image": "https://ibb.co/5XsDdQhs",
-            "price": 1200,
-            "daily_return": 210,
-            "days": 15,
-            "badge": "High Yield Pick",
-            "description": "Accelerated reward tier with priority withdrawal processing."
-        },
-        {
-            "id": 4,
-            "name": "Kit Kat Platinum Reserve",
-            "image": "https://ibb.co/6GsDrBP",
-            "price": 2500,
-            "daily_return": 460,
-            "days": 15,
-            "badge": "Trending Today",
-            "description": "Premium wealth multiplier designed for serious investors."
-        },
-        {
-            "id": 5,
-            "name": "Kit Kat Royal Velvet",
-            "image": "https://ibb.co/5hW1NQq7",
-            "price": 5000,
-            "daily_return": 980,
-            "days": 15,
-            "badge": "VIP Exclusive",
-            "description": "Executive reward package with maximum daily profit ratio."
-        },
-        {
-            "id": 6,
-            "name": "Kit Kat Diamond Apex",
-            "image": "https://ibb.co/9974jTnr",
-            "price": 10000,
-            "daily_return": 2100,
-            "days": 15,
-            "badge": "Elite Jackpot Plan",
-            "description": "Flagship institutional-grade plan with peak total returns."
-        }
-    ],
-    "DEFAULT_TASKS": [
-        {
-            "id": 1,
-            "title": "Join Telegram Channels",
-            "subtitle": "Join 2–3 Telegram channels and earn ₹10.",
-            "reward": 10,
-            "bot_url": "https://t.me/KitKatRewardsBot?start=task1"
-        },
-        {
-            "id": 2,
-            "title": "Submit Gmail Account",
-            "subtitle": "Earn ₹10.",
-            "reward": 10,
-            "bot_url": "https://t.me/KitKatRewardsBot?start=task2"
-        },
-        {
-            "id": 3,
-            "title": "Connect Telegram Account",
-            "subtitle": "Earn ₹45.",
-            "reward": 45,
-            "bot_url": "https://t.me/KitKatRewardsBot?start=task3"
-        },
-        {
-            "id": 4,
-            "title": "Connect WhatsApp Account",
-            "subtitle": "Earn ₹45.",
-            "reward": 45,
-            "bot_url": "https://t.me/KitKatRewardsBot?start=task4"
-        },
-        {
-            "id": 5,
-            "title": "Share Our Website",
-            "subtitle": "Forward our website link to a friend and submit a screenshot to earn ₹20.",
-            "reward": 20,
-            "bot_url": "https://t.me/KitKatRewardsBot?start=task5"
-        }
-    ]
+
+APP_SETTINGS = {
+    "SECRET_KEY": os.environ.get("SECRET_KEY", "change-this-secret-in-production-984321"),
+    "DATABASE_URL": os.environ.get("DATABASE_URL", "sqlite:///kitkat_rewards.db"),
+    "ADMIN_ID": os.environ.get("ADMIN_ID", "7987546"),
+    "ADMIN_PASS": os.environ.get("ADMIN_PASS", "arush300"),
+    "ACTIVITY_BADGE_TEXT": "LIVE PURCHASES",
 }
 
-# ==============================================================================
-# DATABASE INITIALIZATION & HELPERS
-# ==============================================================================
-def get_db():
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    return conn
+ACTIVITY_BUYER_NAMES = [
+    "Rahul Sharma", "Vikanshu Verma", "Aman Kumar", "Rohit Singh", "Aditya Mishra",
+    "Ankit Yadav", "Aryan Gupta", "Karan Patel", "Shivam Tiwari", "Abhishek Sahu",
+    "Rohan Mehta", "Harsh Rajput", "Saurabh Jain", "Deepak Choudhary", "Nikhil Agarwal",
+    "Pranav Joshi", "Mohit Thakur", "Ayush Pandey", "Varun Malhotra", "Manish Dubey",
+    "Piyush Saxena", "Kartik Sharma", "Gaurav Verma", "Yash Kumar", "Akash Singh",
+    "Ritesh Gupta", "Sameer Khan", "Faisal Ahmed", "Imran Sheikh", "Danish Ali",
+    "Zaid Khan", "Armaan Qureshi", "Kabir Ansari", "Sahil Siddiqui", "Rehan Malik",
+    "Faizan Ahmed", "Tushar Patel", "Nishant Mishra", "Lokesh Yadav", "Abhay Thakur",
+    "Rajat Jain", "Devansh Gupta", "Tanmay Joshi", "Chirag Shah", "Parth Desai",
+    "Dhruv Mehta", "Kunal Shah", "Siddharth Rao", "Akhil Nair", "Rahul Reddy",
+    "Sai Kiran", "Naveen Kumar", "Praveen Reddy", "Vamsi Krishna", "Karthik Iyer",
+    "Arjun Menon", "Vishal Nair", "Ajay Kumar", "Suraj Patil", "Omkar Kulkarni",
+    "Sanket Pawar", "Abhijeet More", "Tejas Deshmukh", "Swapnil Jadhav", "Akshay Shinde",
+    "Pratik Patil", "Nitin Kamble", "Rohan Bhosale", "Mayur Gaikwad", "Sagar Chavan",
+    "Rajesh Kumar", "Sunil Verma", "Mukesh Yadav", "Dinesh Sharma", "Pankaj Gupta",
+    "Rakesh Singh", "Sanjay Mishra", "Vinay Kumar", "Ajit Patel", "Mahesh Sahu",
+    "Keshav Pandey", "Lalit Meena", "Devendra Rathore", "Hemant Solanki", "Jatin Bansal",
+    "Varun Arora", "Anmol Bhatia", "Gurpreet Singh", "Manpreet Singh", "Harpreet Kaur",
+    "Simran Kaur", "Jaspreet Kaur", "Navdeep Singh", "Amritpal Singh", "Gagandeep Singh",
+    "Sukhdeep Kaur", "Priya Sharma", "Anjali Verma", "Neha Gupta", "Pooja Singh",
+    "Sneha Patel", "Riya Mishra", "Aditi Sharma", "Sakshi Jain", "Muskan Yadav",
+    "Khushi Agarwal", "Nisha Kumari", "Shivani Tiwari", "Divya Sahu", "Komal Mehta",
+    "Kriti Pandey", "Shreya Joshi", "Tanvi Desai", "Isha Malhotra", "Meera Nair",
+    "Kavya Reddy", "Ananya Rao", "Diya Menon", "Saanvi Iyer", "Nandini Kulkarni",
+    "Radhika Patil", "Vaishnavi More", "Poonam Choudhary", "Payal Rajput", "Swati Dubey",
+    "Jyoti Yadav", "Kiran Kumari", "Sonali Jadhav", "Mansi Shah", "Bhavna Meena",
+    "Ayesha Khan", "Sana Sheikh", "Fatima Ansari", "Zoya Siddiqui", "Alisha Qureshi",
+    "Hina Parveen", "Saba Ahmed", "Nida Malik", "Iqra Khan", "Mariam Ali",
+    "Lakshmi Nair", "Divya Menon", "Anusha Reddy", "Keerthi Kumar", "Harini Iyer",
+    "Pooja Rao", "Swetha Krishnan", "Nivetha Raj", "Sneha Pillai", "Bhavana Shetty",
+    "Aishwarya Gowda", "Deepa Hegde", "Ramya Bhat", "Sandhya Naidu", "Sushma Reddy",
+    "Monika Das", "Ritu Sharma", "Payal Gupta", "Shalini Verma", "Ekta Jain",
+    "Garima Mishra", "Rachna Sahu", "Preeti Yadav", "Mamta Kumari", "Archana Singh",
+    "Seema Patel", "Renu Choudhary", "Madhu Joshi", "Nikita Agarwal", "Kirti Saxena",
+    "Abhinav Kumar", "Rajveer Singh", "Rudra Pratap", "Samar Khan", "Vivaan Gupta",
+    "Reyansh Sharma", "Shaurya Mishra", "Atharv Joshi", "Dev Patel", "Krish Mehta",
+    "Lakshya Verma", "Abeer Malhotra", "Vedant Jain", "Ishaan Kapoor", "Raghav Bansal",
+    "Pratham Sahu", "Yuvraj Thakur", "Anshul Pandey", "Tarun Dubey", "Naman Agarwal",
+    "Chirantan Shah", "Madhav Rao", "Shreyansh Patel", "Daksh Sharma", "Rishabh Tiwari",
+    "Uday Pratap", "Samarjeet Singh", "Kshitij Mehta", "Neeraj Kumar", "Abhinandan Das",
+]
 
-def init_db():
-    conn = get_db()
-    c = conn.cursor()
+ACTIVITY_PACK_NAMES = [
+    "Kit Kat Original 4-Finger",
+    "Kit Kat Dark 70% Cocoa",
+    "Kit Kat Hazelnut Crunch",
+    "Kit Kat Caramel Drizzle",
+    "Kit Kat Mint Crisp Bar",
+    "Kit Kat White Velvet Pack",
+    "Kit Kat Mocha Roast Edition",
+    "Kit Kat Cookie Crumble Box",
+    "Kit Kat Berry Swirl Pack",
+    "Kit Kat Pistachio Classic",
+    "Kit Kat Almond Praline",
+    "Kit Kat Family Vault Box",
+    "Kit Kat Collector Chest",
+    "Kit Kat Grand Reserve",
+    "Kit Kat Master Hamper",
+]
 
-    c.execute("""
-        CREATE TABLE IF NOT EXISTS users (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            name TEXT NOT NULL,
-            phone TEXT UNIQUE NOT NULL,
-            password TEXT NOT NULL,
-            balance REAL DEFAULT 0,
-            total_earned REAL DEFAULT 0,
-            referral_code TEXT UNIQUE,
-            created_at TEXT
+app = Flask(__name__)
+app.config["SECRET_KEY"] = APP_SETTINGS["SECRET_KEY"]
+app.config["SQLALCHEMY_DATABASE_URI"] = APP_SETTINGS["DATABASE_URL"]
+app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
+app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=30)
+
+db = SQLAlchemy(app)
+
+THEMES = {
+    "red_white": {
+        "label": "Red and White (Default)",
+        "primary": "#C8102E",
+        "primary_dark": "#9E0B24",
+        "primary_soft": "#FFE6EA",
+        "bg": "#FFF6F7",
+        "card": "#FFFFFF",
+        "text": "#1C1416",
+        "muted": "#6E585C",
+        "border": "#F2D2D7",
+        "green": "#138A36",
+        "blue": "#1565C0",
+        "nav_bg": "rgba(255, 255, 255, 0.96)",
+    },
+    "blue_white": {
+        "label": "Blue and White",
+        "primary": "#1D4ED8",
+        "primary_dark": "#1E3A8A",
+        "primary_soft": "#DBEAFE",
+        "bg": "#F4F8FF",
+        "card": "#FFFFFF",
+        "text": "#0F172A",
+        "muted": "#475569",
+        "border": "#CBD5E1",
+        "green": "#15803D",
+        "blue": "#2563EB",
+        "nav_bg": "rgba(255, 255, 255, 0.96)",
+    },
+    "blue_black": {
+        "label": "Blue and Black",
+        "primary": "#3B82F6",
+        "primary_dark": "#1D4ED8",
+        "primary_soft": "#172554",
+        "bg": "#090D16",
+        "card": "#111827",
+        "text": "#F8FAFC",
+        "muted": "#94A3B8",
+        "border": "#1E293B",
+        "green": "#22C55E",
+        "blue": "#60A5FA",
+        "nav_bg": "rgba(17, 24, 39, 0.96)",
+    },
+    "orange_white": {
+        "label": "Orange and White",
+        "primary": "#EA580C",
+        "primary_dark": "#C2410C",
+        "primary_soft": "#FFEDD5",
+        "bg": "#FFF8F3",
+        "card": "#FFFFFF",
+        "text": "#1C1917",
+        "muted": "#57534E",
+        "border": "#FED7AA",
+        "green": "#15803D",
+        "blue": "#1D4ED8",
+        "nav_bg": "rgba(255, 255, 255, 0.96)",
+    },
+    "orange_black": {
+        "label": "Orange and Black",
+        "primary": "#F97316",
+        "primary_dark": "#EA580C",
+        "primary_soft": "#431407",
+        "bg": "#0C0A09",
+        "card": "#181512",
+        "text": "#FAFAF9",
+        "muted": "#A8A29E",
+        "border": "#292524",
+        "green": "#22C55E",
+        "blue": "#38BDF8",
+        "nav_bg": "rgba(24, 21, 18, 0.96)",
+    },
+    "green_white": {
+        "label": "Green and White",
+        "primary": "#16A34A",
+        "primary_dark": "#15803D",
+        "primary_soft": "#DCFCE7",
+        "bg": "#F4FBF7",
+        "card": "#FFFFFF",
+        "text": "#142119",
+        "muted": "#4B5E52",
+        "border": "#BBF7D0",
+        "green": "#15803D",
+        "blue": "#1D4ED8",
+        "nav_bg": "rgba(255, 255, 255, 0.96)",
+    },
+    "green_black": {
+        "label": "Green and Black",
+        "primary": "#22C55E",
+        "primary_dark": "#16A34A",
+        "primary_soft": "#052E16",
+        "bg": "#070D0A",
+        "card": "#101A14",
+        "text": "#F0FDF4",
+        "muted": "#86EFAC",
+        "border": "#1E3326",
+        "green": "#4ADE80",
+        "blue": "#38BDF8",
+        "nav_bg": "rgba(16, 26, 20, 0.96)",
+    },
+    "yellow_white": {
+        "label": "Yellow and White",
+        "primary": "#CA8A04",
+        "primary_dark": "#A16207",
+        "primary_soft": "#FEF9C3",
+        "bg": "#FEFCE8",
+        "card": "#FFFFFF",
+        "text": "#1F1B0D",
+        "muted": "#6B6242",
+        "border": "#FDE047",
+        "green": "#15803D",
+        "blue": "#1D4ED8",
+        "nav_bg": "rgba(255, 255, 255, 0.96)",
+    },
+    "yellow_black": {
+        "label": "Yellow and Black",
+        "primary": "#EAB308",
+        "primary_dark": "#CA8A04",
+        "primary_soft": "#422006",
+        "bg": "#0B0A06",
+        "card": "#17150E",
+        "text": "#FEFCE8",
+        "muted": "#D6CE93",
+        "border": "#2E2A1B",
+        "green": "#22C55E",
+        "blue": "#38BDF8",
+        "nav_bg": "rgba(23, 21, 14, 0.96)",
+    },
+}
+
+IMG = {
+    "fallback": "https://images.unsplash.com/photo-1511381939415-e44015466834?auto=format&fit=crop&w=800&q=80",
+    "banner_1": "https://images.unsplash.com/photo-1481391319762-47dff72954d9?auto=format&fit=crop&w=1000&q=80",
+    "banner_2": "https://images.unsplash.com/photo-1549007994-cb92caebd54b?auto=format&fit=crop&w=1000&q=80",
+    "banner_3": "https://images.unsplash.com/photo-1587049352846-4a222e784d38?auto=format&fit=crop&w=1000&q=80",
+    "normal_plan_1": "https://images.unsplash.com/photo-1511381939415-e44015466834?auto=format&fit=crop&w=800&q=80",
+    "normal_plan_2": "https://images.unsplash.com/photo-1549007994-cb92caebd54b?auto=format&fit=crop&w=800&q=80",
+    "normal_plan_3": "https://images.unsplash.com/photo-1575377427642-087cf684f29d?auto=format&fit=crop&w=800&q=80",
+    "normal_plan_4": "https://images.unsplash.com/photo-1606312619070-d48b4c652a52?auto=format&fit=crop&w=800&q=80",
+    "normal_plan_5": "https://images.unsplash.com/photo-1587049352846-4a222e784d38?auto=format&fit=crop&w=800&q=80",
+    "normal_plan_6": "https://images.unsplash.com/photo-1621939514649-280e2ee25f60?auto=format&fit=crop&w=800&q=80",
+    "normal_plan_7": "https://images.unsplash.com/photo-1499195333224-3ce974eecb47?auto=format&fit=crop&w=800&q=80",
+    "vip_plan_1": "https://images.unsplash.com/photo-1526080652727-5b77f74eacd2?auto=format&fit=crop&w=800&q=80",
+    "vip_plan_2": "https://images.unsplash.com/photo-1511381939415-e44015466834?auto=format&fit=crop&w=800&q=80",
+    "vip_plan_3": "https://images.unsplash.com/photo-1549007994-cb92caebd54b?auto=format&fit=crop&w=800&q=80",
+}
+
+
+class SiteConfig(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    site_name = db.Column(db.String(120), default="Kit Kat Rewards")
+    logo_url = db.Column(db.String(500), default=IMG["normal_plan_1"])
+    auth_bg_url = db.Column(db.String(500), default=IMG["banner_1"])
+    bonus_banner_url = db.Column(db.String(500), default=IMG["banner_2"])
+    theme_key = db.Column(db.String(40), default="red_white")
+    upi_id = db.Column(db.String(120), default="kitkat.pay@upi")
+    upi_payee_name = db.Column(db.String(120), default="Kit Kat")
+    min_deposit = db.Column(db.Integer, default=200)
+    min_withdrawal = db.Column(db.Integer, default=150)
+    daily_bonus_amount = db.Column(db.Integer, default=15)
+    online_users_count = db.Column(db.Integer, default=148)
+    referral_commission_pct = db.Column(db.Integer, default=5)
+    referral_milestone_count = db.Column(db.Integer, default=10)
+    referral_milestone_bonus = db.Column(db.Integer, default=100)
+    telegram_support_url = db.Column(db.String(300), default="https://t.me")
+    gift_channel_url = db.Column(db.String(300), default="https://t.me")
+
+
+class Announcement(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    text = db.Column(db.String(300), default="Welcome to Kit Kat Rewards! Explore Normal & VIP editions.")
+    is_active = db.Column(db.Boolean, default=True)
+
+
+class Banner(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    title = db.Column(db.String(120))
+    image_url = db.Column(db.String(500))
+    sort_order = db.Column(db.Integer, default=0)
+
+
+class Plan(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    category = db.Column(db.String(20), default="normal")
+    badge_limit = db.Column(db.String(40), default="Limit 0/10")
+    title = db.Column(db.String(120))
+    description = db.Column(db.String(240), default="")
+    image_url = db.Column(db.String(500))
+    price = db.Column(db.Integer, default=300)
+    daily_income = db.Column(db.Integer, default=60)
+    total_income = db.Column(db.Integer, default=300)
+    end_days = db.Column(db.Integer, default=5)
+
+
+class Task(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    title = db.Column(db.String(140))
+    description = db.Column(db.String(260))
+    action_link = db.Column(db.String(400))
+    image_url = db.Column(db.String(500))
+    reward_amount = db.Column(db.Integer, default=20)
+    is_active = db.Column(db.Boolean, default=True)
+
+
+class GiftCode(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    code = db.Column(db.String(60), unique=True, nullable=False)
+    amount = db.Column(db.Integer, default=50)
+    max_users = db.Column(db.Integer, default=100)
+    used_users = db.Column(db.Integer, default=0)
+    is_active = db.Column(db.Boolean, default=True)
+
+
+class User(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    uid = db.Column(db.String(20), unique=True, nullable=False)
+    username = db.Column(db.String(80), nullable=False)
+    mobile = db.Column(db.String(20), unique=True, nullable=False)
+    password_hash = db.Column(db.String(256), nullable=False)
+    avatar_url = db.Column(db.String(500), default=IMG["normal_plan_1"])
+    referral_code = db.Column(db.String(24), unique=True, nullable=False)
+    invited_by = db.Column(db.String(24), nullable=True)
+    recharge_balance = db.Column(db.Integer, default=0)
+    income_balance = db.Column(db.Integer, default=0)
+    available_fund = db.Column(db.Integer, default=0)
+    total_invested = db.Column(db.Integer, default=0)
+    saved_methods_json = db.Column(db.Text, default="[]")
+    selected_method_id = db.Column(db.String(60), default="")
+    last_bonus_date = db.Column(db.String(20), nullable=True)
+    is_blocked = db.Column(db.Boolean, default=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+
+class UserOrder(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, nullable=False)
+    plan_id = db.Column(db.Integer, nullable=False)
+    plan_title = db.Column(db.String(120))
+    plan_image = db.Column(db.String(500))
+    price = db.Column(db.Integer)
+    daily_income = db.Column(db.Integer)
+    total_income = db.Column(db.Integer)
+    end_days = db.Column(db.Integer)
+    status = db.Column(db.String(30), default="Active")
+    bought_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+
+class TaskClaim(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, nullable=False)
+    task_id = db.Column(db.Integer, nullable=False)
+    proof = db.Column(db.String(300))
+    status = db.Column(db.String(30), default="Approved")
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+
+class RechargeOrder(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, nullable=False)
+    amount = db.Column(db.Integer, nullable=False)
+    method = db.Column(db.String(60), default="Kit Kat QR / UPI")
+    utr = db.Column(db.String(120), nullable=False)
+    status = db.Column(db.String(30), default="Pending")
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+
+class WithdrawOrder(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, nullable=False)
+    amount = db.Column(db.Integer, nullable=False)
+    payout_summary = db.Column(db.String(240), nullable=False)
+    status = db.Column(db.String(30), default="Pending")
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+
+class BonusLog(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, nullable=False)
+    amount = db.Column(db.Integer, nullable=False)
+    claimed_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+
+class GiftClaim(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, nullable=False)
+    gift_id = db.Column(db.Integer, nullable=False)
+    code = db.Column(db.String(60))
+    amount = db.Column(db.Integer)
+    claimed_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+
+def seed_database():
+    db.create_all()
+    if not SiteConfig.query.first():
+        db.session.add(SiteConfig())
+    if not Announcement.query.first():
+        db.session.add(
+            Announcement(
+                text="Welcome to Kit Kat Rewards! Classic packs, daily check-ins & fast UPI/QR deposits.",
+                is_active=True,
+            )
         )
-    """)
+    if Banner.query.count() == 0:
+        db.session.add_all([
+            Banner(title="Classic Wafer Pack", image_url=IMG["banner_1"], sort_order=1),
+            Banner(title="Dark Edition Collection", image_url=IMG["banner_2"], sort_order=2),
+            Banner(title="Festive Assortment", image_url=IMG["banner_3"], sort_order=3),
+        ])
+    if Plan.query.count() == 0:
+        db.session.add_all([
+            Plan(category="normal", badge_limit="Limit 0/10", title="Kit Kat Original 4-Finger", description="Crisp wafer layers coated in smooth milk chocolate.", image_url=IMG["normal_plan_1"], price=300, daily_income=60, total_income=300, end_days=5),
+            Plan(category="normal", badge_limit="Limit 0/10", title="Kit Kat Dark 70% Cocoa", description="Rich dark cocoa block with classic wafer crunch.", image_url=IMG["normal_plan_2"], price=500, daily_income=90, total_income=540, end_days=6),
+            Plan(category="normal", badge_limit="Limit 0/8", title="Kit Kat Hazelnut Crunch", description="Roasted hazelnut pieces folded into milk chocolate.", image_url=IMG["normal_plan_3"], price=800, daily_income=135, total_income=945, end_days=7),
+            Plan(category="normal", badge_limit="Limit 0/8", title="Kit Kat Caramel Drizzle", description="Golden caramel finish over crisp baked wafers.", image_url=IMG["normal_plan_4"], price=1200, daily_income=190, total_income=1520, end_days=8),
+            Plan(category="normal", badge_limit="Limit 0/6", title="Kit Kat Mint Crisp Bar", description="Refreshing peppermint notes with light cocoa.", image_url=IMG["normal_plan_5"], price=1500, daily_income=230, total_income=2070, end_days=9),
+            Plan(category="normal", badge_limit="Limit 0/6", title="Kit Kat White Velvet Pack", description="Creamy white confection layered with crisp wafers.", image_url=IMG["normal_plan_6"], price=2000, daily_income=300, total_income=3000, end_days=10),
+            Plan(category="normal", badge_limit="Limit 0/5", title="Kit Kat Mocha Roast Edition", description="Bold roasted coffee aroma paired with wafer snaps.", image_url=IMG["normal_plan_7"], price=2500, daily_income=370, total_income=3700, end_days=10),
+            Plan(category="normal", badge_limit="Limit 0/5", title="Kit Kat Cookie Crumble Box", description="Crushed biscuit bits with smooth chocolate glaze.", image_url=IMG["normal_plan_2"], price=3000, daily_income=440, total_income=4840, end_days=11),
+            Plan(category="normal", badge_limit="Limit 0/5", title="Kit Kat Berry Swirl Pack", description="Subtle berry sweetness balanced with crisp wafers.", image_url=IMG["normal_plan_3"], price=3500, daily_income=510, total_income=5610, end_days=11),
+            Plan(category="normal", badge_limit="Limit 0/4", title="Kit Kat Pistachio Classic", description="Pistachio-inspired flavor on signature wafers.", image_url=IMG["normal_plan_4"], price=4000, daily_income=580, total_income=6960, end_days=12),
+            Plan(category="normal", badge_limit="Limit 0/4", title="Kit Kat Almond Praline", description="Toasted almond praline notes with crisp crunch.", image_url=IMG["normal_plan_5"], price=4500, daily_income=650, total_income=7800, end_days=12),
+            Plan(category="normal", badge_limit="Limit 0/3", title="Kit Kat Family Vault Box", description="Large assortment box for group sharing.", image_url=IMG["normal_plan_6"], price=5500, daily_income=780, total_income=10140, end_days=13),
+            Plan(category="vip", badge_limit="VIP", title="Kit Kat Collector Chest", description="Limited edition collector tin with signature bars.", image_url=IMG["vip_plan_1"], price=6000, daily_income=950, total_income=13300, end_days=14),
+            Plan(category="vip", badge_limit="VIP", title="Kit Kat Grand Reserve", description="Special reserve selection with crisp wafer layers.", image_url=IMG["vip_plan_2"], price=10000, daily_income=1600, total_income=24000, end_days=15),
+            Plan(category="vip", badge_limit="VIP", title="Kit Kat Master Hamper", description="Flagship hamper edition for dedicated members.", image_url=IMG["vip_plan_3"], price=18000, daily_income=2900, total_income=46400, end_days=16),
+        ])
+    if Task.query.count() == 0:
+        db.session.add_all([
+            Task(title="Visit Official Channel", description="Open our official channel link to view latest updates.", action_link="https://t.me", image_url=IMG["normal_plan_1"], reward_amount=20),
+            Task(title="Explore Featured Editions", description="Browse our featured collection page and return.", action_link="https://example.com", image_url=IMG["normal_plan_2"], reward_amount=25),
+        ])
+    if GiftCode.query.count() == 0:
+        db.session.add(GiftCode(code="KITKAT50", amount=50, max_users=500, is_active=True))
+    db.session.commit()
 
-    c.execute("""
-        CREATE TABLE IF NOT EXISTS settings (
-            key TEXT PRIMARY KEY,
-            value TEXT
-        )
-    """)
 
-    c.execute("""
-        CREATE TABLE IF NOT EXISTS products (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            name TEXT NOT NULL,
-            image TEXT NOT NULL,
-            price REAL NOT NULL,
-            daily_return REAL NOT NULL,
-            days INTEGER NOT NULL,
-            badge TEXT DEFAULT 'Best Product of Today',
-            description TEXT DEFAULT ''
-        )
-    """)
+with app.app_context():
+    seed_database()
 
-    c.execute("""
-        CREATE TABLE IF NOT EXISTS tasks (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            title TEXT NOT NULL,
-            subtitle TEXT NOT NULL,
-            reward REAL NOT NULL,
-            bot_url TEXT NOT NULL
-        )
-    """)
 
-    c.execute("""
-        CREATE TABLE IF NOT EXISTS gift_codes (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            code TEXT UNIQUE NOT NULL,
-            amount REAL NOT NULL,
-            max_uses INTEGER DEFAULT 100,
-            used_count INTEGER DEFAULT 0,
-            active INTEGER DEFAULT 1
-        )
-    """)
+def build_activity_feed(plans_list):
+    pack_pool = [p.title for p in plans_list] if plans_list else ACTIVITY_PACK_NAMES
+    rng = random.Random(2026)
+    entries = []
+    for name in ACTIVITY_BUYER_NAMES:
+        pack = rng.choice(pack_pool)
+        entries.append(f"{name} purchased {pack}")
+    rng.shuffle(entries)
+    return entries
 
-    c.execute("""
-        CREATE TABLE IF NOT EXISTS redeemed_codes (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            user_id INTEGER NOT NULL,
-            code TEXT NOT NULL,
-            redeemed_at TEXT
-        )
-    """)
 
-    c.execute("""
-        CREATE TABLE IF NOT EXISTS investments (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            user_id INTEGER NOT NULL,
-            product_id INTEGER NOT NULL,
-            product_name TEXT NOT NULL,
-            amount REAL NOT NULL,
-            daily_return REAL NOT NULL,
-            days INTEGER NOT NULL,
-            total_return REAL NOT NULL,
-            status TEXT DEFAULT 'Active',
-            created_at TEXT
-        )
-    """)
+def mask_mobile(mobile: str) -> str:
+    m = re.sub(r"\D", "", mobile or "")
+    if len(m) >= 10:
+        return f"{m[:2]}******{m[-2:]}"
+    return m
 
-    c.execute("""
-        CREATE TABLE IF NOT EXISTS transactions (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            user_id INTEGER NOT NULL,
-            type TEXT NOT NULL,
-            amount REAL NOT NULL,
-            method TEXT DEFAULT '',
-            utr_or_details TEXT DEFAULT '',
-            status TEXT DEFAULT 'Pending',
-            created_at TEXT
-        )
-    """)
 
-    # Seed settings
-    default_settings = {
-        "upi_id": CONFIG["UPI_ID"],
-        "upi_name": CONFIG["UPI_PAYEE_NAME"],
-        "min_investment": str(CONFIG["MIN_INVESTMENT"]),
-        "theme": "purple-dark"
+def current_user():
+    uid = session.get("user_id")
+    if not uid:
+        return None
+    u = db.session.get(User, uid)
+    if not u or u.is_blocked:
+        return None
+    return u
+
+
+def is_admin_logged() -> bool:
+    return bool(session.get("admin_auth"))
+
+
+def get_user_methods(u: User) -> list:
+    try:
+        data = json.loads(u.saved_methods_json or "[]")
+        return data if isinstance(data, list) else []
+    except Exception:
+        return []
+
+
+def serialize_user(u: User) -> dict:
+    orders = UserOrder.query.filter_by(user_id=u.id).order_by(UserOrder.id.desc()).all()
+    claims = TaskClaim.query.filter_by(user_id=u.id, status="Approved").all()
+    done_ids = [c.task_id for c in claims]
+    tasks_by_id = {t.id: t for t in Task.query.all()}
+    task_earn = sum(tasks_by_id[tid].reward_amount for tid in done_ids if tid in tasks_by_id)
+    recharges = RechargeOrder.query.filter_by(user_id=u.id).order_by(RechargeOrder.id.desc()).all()
+    withdrawals = WithdrawOrder.query.filter_by(user_id=u.id).order_by(WithdrawOrder.id.desc()).all()
+    bonuses = BonusLog.query.filter_by(user_id=u.id).order_by(BonusLog.id.desc()).all()
+    gifts = GiftClaim.query.filter_by(user_id=u.id).order_by(GiftClaim.id.desc()).all()
+    refs = User.query.filter_by(invited_by=u.referral_code).order_by(User.id.desc()).all()
+
+    return {
+        "id": u.id,
+        "uid": u.uid,
+        "username": u.username,
+        "mobile": u.mobile,
+        "masked_mobile": mask_mobile(u.mobile),
+        "avatar_url": u.avatar_url or IMG["normal_plan_1"],
+        "referral_code": u.referral_code,
+        "invited_by": u.invited_by,
+        "recharge_balance": u.recharge_balance,
+        "income_balance": u.income_balance,
+        "available_fund": u.available_fund,
+        "total_invested": u.total_invested,
+        "payment_methods": get_user_methods(u),
+        "selected_method_id": u.selected_method_id or "",
+        "completed_task_ids": done_ids,
+        "approved_tasks_count": len(done_ids),
+        "approved_task_earnings": task_earn,
+        "refer_count": len(refs),
+        "referrals": [{"uid": r.uid, "username": r.username, "mobile": mask_mobile(r.mobile)} for r in refs],
+        "orders": [
+            {
+                "id": o.id,
+                "plan_title": o.plan_title,
+                "plan_image": o.plan_image or IMG["normal_plan_1"],
+                "price": o.price,
+                "daily_income": o.daily_income,
+                "total_income": o.total_income,
+                "end_days": o.end_days,
+                "status": o.status,
+                "bought_at": o.bought_at.strftime("%Y-%m-%d %H:%M"),
+            }
+            for o in orders
+        ],
+        "recharges": [
+            {
+                "id": r.id,
+                "amount": r.amount,
+                "method": r.method,
+                "utr": r.utr,
+                "status": r.status,
+                "at": r.created_at.strftime("%Y-%m-%d %H:%M"),
+            }
+            for r in recharges
+        ],
+        "withdrawals": [
+            {
+                "id": w.id,
+                "amount": w.amount,
+                "method": w.payout_summary,
+                "status": w.status,
+                "at": w.created_at.strftime("%Y-%m-%d %H:%M"),
+            }
+            for w in withdrawals
+        ],
+        "bonuses": [{"amount": b.amount, "at": b.claimed_at.strftime("%Y-%m-%d %H:%M")} for b in bonuses],
+        "gifts": [{"code": g.code, "amount": g.amount, "at": g.claimed_at.strftime("%Y-%m-%d %H:%M")} for g in gifts],
     }
-    for k, v in default_settings.items():
-        c.execute("INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)", (k, v))
 
-    # Seed products if empty
-    c.execute("SELECT COUNT(*) FROM products")
-    if c.fetchone()[0] == 0:
-        for p in CONFIG["DEFAULT_PRODUCTS"]:
-            c.execute("""
-                INSERT INTO products (id, name, image, price, daily_return, days, badge, description)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            """, (p["id"], p["name"], p["image"], p["price"], p["daily_return"], p["days"], p["badge"], p["description"]))
 
-    # Seed tasks if empty (keep exact 5 tasks)
-    c.execute("SELECT COUNT(*) FROM tasks")
-    if c.fetchone()[0] == 0:
-        for t in CONFIG["DEFAULT_TASKS"]:
-            c.execute("""
-                INSERT INTO tasks (id, title, subtitle, reward, bot_url)
-                VALUES (?, ?, ?, ?, ?)
-            """, (t["id"], t["title"], t["subtitle"], t["reward"], t["bot_url"]))
-
-    # Seed sample gift codes
-    sample_codes = [
-        ("KITKAT10", 10, 500),
-        ("KITKAT20", 20, 500),
-        ("KITKAT45", 45, 500),
-        ("WELCOME50", 50, 500)
-    ]
-    for code, amt, uses in sample_codes:
-        c.execute("INSERT OR IGNORE INTO gift_codes (code, amount, max_uses) VALUES (?, ?, ?)", (code, amt, uses))
-
-    conn.commit()
-    conn.close()
-
-init_db()
-
-def get_setting(key, default=""):
-    conn = get_db()
-    row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
-    conn.close()
-    return row["value"] if row else default
-
-def set_setting(key, value):
-    conn = get_db()
-    conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (key, str(value)))
-    conn.commit()
-    conn.close()
-
-def login_required(f):
-    @wraps(f)
-    def decorated(*args, **kwargs):
-        if "user_id" not in session:
-            return redirect(url_for("auth"))
-        return f(*args, **kwargs)
-    return decorated
-
-def admin_required(f):
-    @wraps(f)
-    def decorated(*args, **kwargs):
-        if not session.get("is_admin"):
-            return redirect(url_for("admin_login"))
-        return f(*args, **kwargs)
-    return decorated
-
-# ==============================================================================
-# AUTHENTICATION PAGE (BLURRED BACKDROP + PREMIUM GLASSMORPHISM UI)
-# ==============================================================================
-AUTH_TEMPLATE = """
-<!DOCTYPE html>
+HTML = """<!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Kit Kat Rewards — Sign In & Register</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Outfit:wght@600;700;800&display=swap" rel="stylesheet">
-    <style>
-        :root {
-            --bg-dark: #090612;
-            --primary: #8b5cf6;
-            --primary-glow: rgba(139, 92, 246, 0.45);
-            --accent: #ec4899;
-            --surface: rgba(20, 15, 36, 0.72);
-            --border: rgba(255, 255, 255, 0.12);
-            --text: #f8fafc;
-            --muted: #94a3b8;
-        }
-        * { box-sizing: border-box; margin: 0; padding: 0; }
-        body {
-            font-family: 'Plus Jakarta Sans', sans-serif;
-            background: var(--bg-dark);
-            color: var(--text);
-            min-height: 100vh;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            padding: 20px;
-            position: relative;
-            overflow-x: hidden;
-        }
-        /* Blurred Ambient Background Layer */
-        .bg-canvas {
-            position: fixed;
-            inset: 0;
-            z-index: 0;
-            overflow: hidden;
-            background: radial-gradient(circle at 20% 20%, #1e113a 0%, #090612 65%);
-        }
-        .orb {
-            position: absolute;
-            border-radius: 50%;
-            filter: blur(85px);
-            opacity: 0.7;
-            animation: floatOrb 12s ease-in-out infinite alternate;
-        }
-        .orb-1 {
-            width: 380px; height: 380px;
-            background: linear-gradient(135deg, #7c3aed, #ec4899);
-            top: -80px; left: -60px;
-        }
-        .orb-2 {
-            width: 340px; height: 340px;
-            background: linear-gradient(135deg, #2563eb, #8b5cf6);
-            bottom: -70px; right: -50px;
-            animation-delay: -4s;
-        }
-        .orb-3 {
-            width: 240px; height: 240px;
-            background: linear-gradient(135deg, #f43f5e, #f59e0b);
-            top: 45%; left: 55%;
-            opacity: 0.35;
-            animation-delay: -8s;
-        }
-        .backdrop-blur-overlay {
-            position: fixed;
-            inset: 0;
-            backdrop-filter: blur(28px);
-            -webkit-backdrop-filter: blur(28px);
-            background: rgba(9, 6, 18, 0.45);
-            z-index: 1;
-        }
-        @keyframes floatOrb {
-            0% { transform: translate(0, 0) scale(1); }
-            100% { transform: translate(35px, 28px) scale(1.12); }
-        }
-        @keyframes cardEntrance {
-            from { opacity: 0; transform: translateY(24px) scale(0.97); }
-            to { opacity: 1; transform: translateY(0) scale(1); }
-        }
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>{{ cfg.site_name }}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --primary: {{ th.primary }};
+      --primary-dark: {{ th.primary_dark }};
+      --primary-soft: {{ th.primary_soft }};
+      --bg: {{ th.bg }};
+      --card: {{ th.card }};
+      --text: {{ th.text }};
+      --muted: {{ th.muted }};
+      --border: {{ th.border }};
+      --green: {{ th.green }};
+      --blue: {{ th.blue }};
+      --nav-bg: {{ th.nav_bg }};
+      --radius-card: 18px;
+      --radius-btn: 14px;
+      --shadow-card: 0 8px 24px rgba(0, 0, 0, 0.08);
+      --shadow-btn: 0 4px 14px rgba(0, 0, 0, 0.2);
+    }
 
-        .auth-wrapper {
-            position: relative;
-            z-index: 2;
-            width: 100%;
-            max-width: 440px;
-            animation: cardEntrance 0.65s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-        }
-        .brand-header {
-            text-align: center;
-            margin-bottom: 26px;
-        }
-        .brand-badge {
-            display: inline-flex;
-            align-items: center;
-            gap: 8px;
-            padding: 6px 14px;
-            border-radius: 999px;
-            background: rgba(139, 92, 246, 0.16);
-            border: 1px solid rgba(139, 92, 246, 0.35);
-            color: #c4b5fd;
-            font-size: 12px;
-            font-weight: 700;
-            letter-spacing: 0.06em;
-            text-transform: uppercase;
-            margin-bottom: 12px;
-        }
-        .brand-title {
-            font-family: 'Outfit', sans-serif;
-            font-size: 34px;
-            font-weight: 800;
-            letter-spacing: -0.02em;
-            background: linear-gradient(135deg, #ffffff 10%, #d8b4fe 55%, #f472b6 100%);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-        }
-        .brand-sub {
-            color: var(--muted);
-            font-size: 14px;
-            margin-top: 6px;
-        }
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
 
-        .glass-card {
-            background: var(--surface);
-            border: 1px solid var(--border);
-            border-radius: 24px;
-            padding: 30px;
-            box-shadow: 0 25px 60px -15px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.12);
-            backdrop-filter: blur(24px);
-            -webkit-backdrop-filter: blur(24px);
-        }
+    html, body {
+      width: 100%;
+      max-width: 100%;
+      min-height: 100dvh;
+      overflow-x: hidden;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior-y: contain;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      letter-spacing: -0.01em;
+      -webkit-font-smoothing: antialiased;
+      -webkit-text-size-adjust: 100%;
+      touch-action: pan-y;
+    }
 
-        .tab-switcher {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            background: rgba(9, 6, 18, 0.65);
-            padding: 5px;
-            border-radius: 14px;
-            border: 1px solid rgba(255, 255, 255, 0.07);
-            margin-bottom: 24px;
-        }
-        .tab-btn {
-            border: none;
-            background: transparent;
-            color: var(--muted);
-            font-family: 'Plus Jakarta Sans', sans-serif;
-            font-weight: 700;
-            font-size: 14px;
-            padding: 11px;
-            border-radius: 10px;
-            cursor: pointer;
-            transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-        }
-        .tab-btn.active {
-            background: linear-gradient(135deg, #7c3aed, #a855f7);
-            color: #ffffff;
-            box-shadow: 0 6px 20px rgba(124, 58, 237, 0.45);
-        }
+    input, button, select, textarea {
+      font-family: inherit;
+    }
 
-        .alert {
-            padding: 12px 14px;
-            border-radius: 12px;
-            font-size: 13px;
-            font-weight: 600;
-            margin-bottom: 18px;
-            background: rgba(239, 68, 68, 0.14);
-            border: 1px solid rgba(239, 68, 68, 0.35);
-            color: #fca5a5;
-            animation: cardEntrance 0.35s ease;
-        }
-        .alert.success {
-            background: rgba(16, 185, 129, 0.14);
-            border-color: rgba(16, 185, 129, 0.35);
-            color: #6ee7b7;
-        }
+    /* Custom Pull-to-Refresh & Top Refresh Pill */
+    .ptr-indicator {
+      position: fixed;
+      top: 0;
+      left: 50%;
+      transform: translate3d(-50%, -70px, 0);
+      z-index: 150;
+      background: var(--card);
+      color: var(--primary);
+      border: 1.5px solid var(--border);
+      border-radius: 999px;
+      padding: 8px 16px;
+      font-size: 12px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.18);
+      transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+      pointer-events: none;
+      opacity: 0;
+    }
+    .ptr-indicator.visible {
+      opacity: 1;
+    }
+    .ptr-spin {
+      width: 16px;
+      height: 16px;
+      border: 2.5px solid var(--primary-soft);
+      border-top-color: var(--primary);
+      border-radius: 50%;
+      animation: spin360 0.65s linear infinite;
+    }
+    .app-refresh-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      border: 1px solid rgba(255,255,255,0.35);
+      background: rgba(255,255,255,0.18);
+      color: #fff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: transform 0.25s ease, background 0.15s ease;
+    }
+    .app-refresh-btn:active {
+      transform: scale(0.92);
+    }
+    .app-refresh-btn.spinning svg {
+      animation: spin360 0.65s linear infinite;
+    }
 
-        .form-panel {
-            display: none;
-            animation: fadeSlide 0.35s cubic-bezier(0.16, 1, 0.3, 1);
-        }
-        .form-panel.active { display: block; }
-        @keyframes fadeSlide {
-            from { opacity: 0; transform: translateY(8px); }
-            to { opacity: 1; transform: translateY(0); }
-        }
+    button, a, input, select, [role="button"], .menu-link, .premium-tile, .saved-method-card, .pm-choice-card, .add-method-card {
+      touch-action: manipulation;
+      outline: none;
+    }
 
-        .input-group {
-            margin-bottom: 16px;
-        }
-        .input-group label {
-            display: block;
-            font-size: 12.5px;
-            font-weight: 600;
-            color: #cbd5e1;
-            margin-bottom: 7px;
-            letter-spacing: 0.02em;
-        }
-        .input-wrap {
-            position: relative;
-        }
-        .input-wrap input {
-            width: 100%;
-            padding: 13px 16px;
-            border-radius: 13px;
-            border: 1px solid rgba(255, 255, 255, 0.12);
-            background: rgba(10, 8, 20, 0.72);
-            color: #ffffff;
-            font-family: 'Plus Jakarta Sans', sans-serif;
-            font-size: 14.5px;
-            transition: all 0.25s ease;
-            outline: none;
-        }
-        .input-wrap input::placeholder { color: #64748b; }
-        .input-wrap input:focus {
-            border-color: #a855f7;
-            box-shadow: 0 0 0 4px rgba(168, 85, 247, 0.18);
-            background: rgba(15, 11, 30, 0.92);
-        }
+    button::-moz-focus-inner, a::-moz-focus-inner {
+      border: 0;
+      padding: 0;
+    }
 
-        .submit-btn {
-            width: 100%;
-            margin-top: 8px;
-            padding: 14px;
-            border: none;
-            border-radius: 14px;
-            background: linear-gradient(135deg, #7c3aed 0%, #c026d3 100%);
-            color: #ffffff;
-            font-family: 'Plus Jakarta Sans', sans-serif;
-            font-size: 15px;
-            font-weight: 700;
-            letter-spacing: 0.02em;
-            cursor: pointer;
-            box-shadow: 0 10px 28px -6px rgba(168, 85, 247, 0.6);
-            transition: transform 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease;
-        }
-        .submit-btn:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 14px 32px -4px rgba(192, 38, 211, 0.7);
-            filter: brightness(1.06);
-        }
-        .submit-btn:active { transform: translateY(0); }
+    button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible {
+      outline: 2px solid var(--primary);
+      outline-offset: 2px;
+    }
 
-        .bonus-note {
-            margin-top: 18px;
-            padding: 11px 14px;
-            border-radius: 12px;
-            background: rgba(255, 255, 255, 0.04);
-            border: 1px dashed rgba(255, 255, 255, 0.14);
-            text-align: center;
-            font-size: 12.5px;
-            color: #cbd5e1;
-        }
-        .bonus-note span {
-            color: #f472b6;
-            font-weight: 700;
-        }
-    </style>
+    @keyframes authReveal {
+      0% { opacity: 0; transform: translate3d(0, 26px, 0) scale(0.97); }
+      100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+    }
+
+    @keyframes floatSlow {
+      0%, 100% { transform: translate3d(0, 0, 0); }
+      50% { transform: translate3d(0, -5px, 0); }
+    }
+
+    .auth-page {
+      min-height: 100dvh;
+      width: 100%;
+      background-image: url("{{ cfg.auth_bg_url }}");
+      background-size: cover;
+      background-position: center;
+      background-repeat: no-repeat;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-end;
+      padding: 28px 0 0;
+    }
+
+    .auth-scrim {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(
+        180deg,
+        rgba(10, 8, 12, 0.24) 0%,
+        rgba(12, 9, 14, 0.58) 40%,
+        rgba(12, 9, 14, 0.90) 76%,
+        rgba(10, 8, 12, 0.98) 100%
+      );
+    }
+
+    .auth-sheet {
+      position: relative;
+      z-index: 2;
+      width: 100%;
+      max-width: 480px;
+      background: linear-gradient(180deg, rgba(22, 18, 24, 0.54) 0%, rgba(14, 11, 16, 0.88) 100%);
+      -webkit-backdrop-filter: blur(18px);
+      backdrop-filter: blur(18px);
+      border-top: 1px solid rgba(255, 255, 255, 0.2);
+      border-top-left-radius: 32px;
+      border-top-right-radius: 32px;
+      padding: 26px 22px 34px;
+      box-shadow: 0 -16px 48px rgba(0, 0, 0, 0.45);
+      color: #FFFFFF;
+      animation: authReveal 0.44s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    .auth-sheet .lbl {
+      color: rgba(255, 255, 255, 0.78);
+      font-size: 11px;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+
+    .auth-sheet .inp {
+      background: rgba(255, 255, 255, 0.09);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      color: #FFFFFF;
+      border-radius: 14px;
+      padding: 12px 14px;
+      font-size: 14px;
+    }
+
+    .auth-sheet .inp::placeholder {
+      color: rgba(255, 255, 255, 0.45);
+    }
+
+    .auth-sheet .inp:focus {
+      background: rgba(255, 255, 255, 0.14);
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.12);
+    }
+
+    .auth-logo {
+      width: 68px;
+      height: 68px;
+      border-radius: 22px;
+      object-fit: contain;
+      background: rgba(255, 255, 255, 0.12);
+      border: 1.5px solid rgba(255, 255, 255, 0.28);
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.32);
+      display: block;
+      margin: 0 auto 10px;
+      animation: floatSlow 3.6s ease-in-out infinite;
+    }
+
+    .mode-switch {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      background: rgba(255, 255, 255, 0.08);
+      padding: 4px;
+      border-radius: 15px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      margin-bottom: 16px;
+    }
+
+    .mode-tab {
+      border: none;
+      background: transparent;
+      padding: 10px 10px;
+      border-radius: 11px;
+      font-weight: 800;
+      font-size: 13px;
+      color: rgba(255, 255, 255, 0.65);
+      cursor: pointer;
+      transition: background 0.2s ease, color 0.2s ease, transform 0.12s ease;
+    }
+
+    .mode-tab.active {
+      background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+      color: #fff;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+    }
+
+    .mode-tab:active {
+      transform: scale(0.97);
+    }
+
+    .shell {
+      width: 100%;
+      max-width: 480px;
+      min-height: 100dvh;
+      margin: 0 auto;
+      background: var(--bg);
+      padding-bottom: 94px;
+      position: relative;
+    }
+
+    .page {
+      display: none;
+      padding: 12px 14px 18px;
+      animation: pageFadeIn 0.22s ease-out;
+    }
+
+    .page.active {
+      display: block;
+    }
+
+    @keyframes pageFadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    @keyframes popIn {
+      from { opacity: 0; transform: scale(0.95); }
+      to { opacity: 1; transform: scale(1); }
+    }
+
+    @keyframes slideUpItem {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .home-top-red-bar {
+      background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+      color: #fff;
+      border-radius: 20px;
+      padding: 13px 15px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
+      box-shadow: var(--shadow-btn);
+    }
+
+    .home-user-meta {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .home-user-name {
+      font-size: 15px;
+      font-weight: 800;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .home-user-bal {
+      font-size: 12px;
+      font-weight: 700;
+      opacity: 0.94;
+      margin-top: 2px;
+    }
+
+    .home-pfp {
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      object-fit: contain;
+      background: #fff;
+      border: 2px solid rgba(255, 255, 255, 0.85);
+      flex-shrink: 0;
+      cursor: pointer;
+    }
+
+    /* Homepage Banner: Fits Completely Inside Container Without Cropping */
+    .hero-slider {
+      position: relative;
+      width: 100%;
+      border-radius: 20px;
+      overflow: hidden;
+      background: var(--card);
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow-card);
+      margin-bottom: 10px;
+      padding: 6px;
+    }
+
+    .hero-slider img {
+      width: 100%;
+      max-width: 100%;
+      height: auto;
+      max-height: 240px;
+      object-fit: contain;
+      background: var(--bg);
+      border-radius: 14px;
+      display: block;
+      margin: 0 auto;
+    }
+
+    .slider-dots {
+      position: absolute;
+      bottom: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 6px;
+      background: rgba(0, 0, 0, 0.42);
+      padding: 4px 8px;
+      border-radius: 999px;
+    }
+
+    .s-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.55);
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .s-dot.active {
+      width: 18px;
+      border-radius: 999px;
+      background: #fff;
+    }
+
+    /* Slower, Smoother Horizontal Purchase Activity Bar */
+    .activity-ticker {
+      display: flex;
+      align-items: center;
+      width: 100%;
+      height: 36px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 13px;
+      overflow: hidden;
+      margin-bottom: 12px;
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.04);
+    }
+
+    .activity-tag {
+      background: var(--primary);
+      color: #fff;
+      font-size: 9.5px;
+      font-weight: 800;
+      letter-spacing: 0.4px;
+      padding: 0 11px;
+      height: 100%;
+      display: inline-flex;
+      align-items: center;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .activity-viewport {
+      position: relative;
+      overflow: hidden;
+      flex: 1;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      mask-image: linear-gradient(to right, transparent, black 4%, black 96%, transparent);
+      -webkit-mask-image: linear-gradient(to right, transparent, black 4%, black 96%, transparent);
+    }
+
+    .activity-track {
+      display: inline-flex;
+      align-items: center;
+      gap: 32px;
+      white-space: nowrap;
+      will-change: transform;
+      transform: translate3d(0, 0, 0);
+      backface-visibility: hidden;
+      animation: tickerSmoothGlide 480s linear infinite;
+    }
+
+    .activity-track:hover {
+      animation-play-state: paused;
+    }
+
+    .activity-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .activity-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--green);
+      display: inline-block;
+      flex-shrink: 0;
+    }
+
+    @keyframes tickerSmoothGlide {
+      0% { transform: translate3d(0, 0, 0); }
+      100% { transform: translate3d(-50%, 0, 0); }
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .premium-tile {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 12px 8px;
+      text-align: center;
+      cursor: pointer;
+      box-shadow: var(--shadow-card);
+      transition: transform 0.14s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+    }
+
+    .premium-tile:hover {
+      transform: translateY(-2px);
+      border-color: var(--primary);
+    }
+
+    .premium-tile:active {
+      transform: scale(0.96);
+    }
+
+    .premium-icon-ring {
+      width: 44px;
+      height: 44px;
+      margin: 0 auto 7px;
+      border-radius: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .ann-strip {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 9px 13px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--primary);
+      margin-bottom: 12px;
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.03);
+    }
+
+    .seg-tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .seg-btn {
+      padding: 10px 12px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      font-weight: 800;
+      font-size: 13px;
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+
+    .seg-btn.active {
+      background: var(--primary);
+      color: #fff;
+      border-color: var(--primary);
+      box-shadow: var(--shadow-btn);
+    }
+
+    .seg-btn:active {
+      transform: scale(0.97);
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-card);
+      padding: 14px;
+      margin-bottom: 12px;
+      box-shadow: var(--shadow-card);
+    }
+
+    /* Withdrawal Section Clean Flow (No 1, 2, 3 Numbers) */
+    .add-method-card {
+      background: var(--card);
+      border: 1.5px dashed var(--primary);
+      border-radius: 18px;
+      padding: 18px 14px;
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      cursor: pointer;
+      color: var(--primary);
+      font-weight: 800;
+      font-size: 14px;
+      box-shadow: var(--shadow-card);
+      transition: transform 0.14s ease, background 0.18s ease;
+    }
+
+    .add-method-card:hover {
+      background: var(--primary-soft);
+    }
+
+    .add-method-card:active {
+      transform: scale(0.98);
+    }
+
+    .add-plus-big {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: var(--primary);
+      color: #fff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 22px;
+      font-weight: 700;
+      line-height: 1;
+    }
+
+    .add-more-mini-btn {
+      width: 100%;
+      padding: 9px 12px;
+      margin-top: 8px;
+      border-radius: 12px;
+      border: 1px dashed var(--border);
+      background: var(--bg);
+      color: var(--primary);
+      font-size: 12px;
+      font-weight: 800;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      cursor: pointer;
+      transition: background 0.15s ease, transform 0.12s ease;
+    }
+
+    .add-more-mini-btn:hover {
+      background: var(--primary-soft);
+    }
+
+    .add-more-mini-btn:active {
+      transform: scale(0.98);
+    }
+
+    .mini-plus-circle {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: var(--primary);
+      color: #fff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
+      font-weight: 800;
+      line-height: 1;
+    }
+
+    .pm-choice-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin: 12px 0 14px;
+    }
+
+    .pm-choice-card {
+      border: 1.5px solid var(--border);
+      border-radius: 16px;
+      padding: 14px 10px;
+      background: var(--bg);
+      color: var(--text);
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease;
+    }
+
+    .pm-choice-card.active {
+      border-color: var(--primary);
+      background: var(--primary-soft);
+    }
+
+    .pm-choice-card:active {
+      transform: scale(0.97);
+    }
+
+    .wd-instructions-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 14px;
+      margin-top: 12px;
+      font-size: 12px;
+      line-height: 1.65;
+      color: var(--muted);
+    }
+
+    .wd-instructions-card h4 {
+      color: var(--text);
+      font-size: 13.5px;
+      font-weight: 800;
+      margin-bottom: 6px;
+    }
+
+    .wd-instructions-card ul {
+      padding-left: 18px;
+    }
+
+    /* Animated Transaction History Cards */
+    .tx-summary-bar {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .tx-stat-box {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 12px;
+      box-shadow: var(--shadow-card);
+    }
+
+    .tx-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 13px 14px;
+      margin-bottom: 10px;
+      box-shadow: var(--shadow-card);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      animation: slideUpItem 0.28s ease-out both;
+      transition: transform 0.16s ease, border-color 0.16s ease;
+    }
+
+    .tx-card:hover {
+      transform: translateY(-2px);
+      border-color: var(--primary);
+    }
+
+    .tx-left {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .tx-icon-box {
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .tx-meta {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .tx-title {
+      font-size: 13.5px;
+      font-weight: 800;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .tx-sub {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .tx-right {
+      text-align: right;
+      flex-shrink: 0;
+    }
+
+    .tx-amt {
+      font-size: 14.5px;
+      font-weight: 800;
+      margin-bottom: 4px;
+    }
+
+    .empty-state-box {
+      background: var(--card);
+      border: 1px dashed var(--border);
+      border-radius: 18px;
+      padding: 28px 16px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 12.5px;
+      animation: pageFadeIn 0.25s ease-out;
+    }
+
+    .plan-item {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 14px;
+      margin-bottom: 12px;
+      box-shadow: var(--shadow-card);
+      transition: transform 0.16s ease;
+    }
+
+    .plan-item:hover {
+      transform: translateY(-1px);
+    }
+
+    .plan-grid {
+      display: grid;
+      grid-template-columns: 106px minmax(0, 1fr);
+      gap: 12px;
+      align-items: center;
+    }
+
+    .plan-thumb {
+      position: relative;
+      width: 106px;
+      height: 106px;
+      border-radius: 16px;
+      overflow: hidden;
+      background: var(--bg);
+      border: 1px solid var(--border);
+    }
+
+    .plan-thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+
+    .plan-limit {
+      position: absolute;
+      top: 6px;
+      left: 6px;
+      background: rgba(20, 16, 18, 0.84);
+      color: #fff;
+      font-size: 10px;
+      font-weight: 800;
+      padding: 2px 7px;
+      border-radius: 999px;
+    }
+
+    .metric-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      padding: 4px 0;
+      border-bottom: 1px dashed var(--border);
+      gap: 8px;
+    }
+
+    .metric-row:last-child {
+      border-bottom: none;
+    }
+
+    .metric-row span:first-child {
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    .metric-row span:last-child {
+      font-weight: 800;
+      color: var(--green);
+      text-align: right;
+    }
+
+    @keyframes btnShineSweep {
+      0% { transform: translate3d(-140%, 0, 0) skewX(-22deg); }
+      45%, 100% { transform: translate3d(260%, 0, 0) skewX(-22deg); }
+    }
+
+    @keyframes pulseGlow {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.025); }
+    }
+
+    @keyframes coinBounce {
+      0% { transform: scale(0.4) translateY(10px); opacity: 0; }
+      60% { transform: scale(1.15) translateY(-4px); opacity: 1; }
+      100% { transform: scale(1) translateY(0); opacity: 1; }
+    }
+
+    .btn {
+      position: relative;
+      overflow: hidden;
+      border: none;
+      border-radius: var(--radius-btn);
+      padding: 12px 15px;
+      font-weight: 800;
+      font-size: 13px;
+      letter-spacing: 0.2px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      text-decoration: none;
+      will-change: transform;
+      transform: translate3d(0, 0, 0);
+      transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.18s ease;
+    }
+
+    .btn:active {
+      transform: scale(0.96);
+    }
+
+    .btn-red, .btn-green, .btn-blue {
+      border-top: 1px solid rgba(255, 255, 255, 0.38);
+    }
+
+    .btn-red::after, .btn-green::after, .btn-blue::after, .b-center::after {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 42%;
+      height: 100%;
+      background: linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.42) 50%, rgba(255,255,255,0) 100%);
+      pointer-events: none;
+      animation: btnShineSweep 3.2s ease-in-out infinite;
+    }
+
+    .btn-red {
+      background: linear-gradient(180deg, rgba(255,255,255,0.16) 0%, rgba(255,255,255,0) 50%), linear-gradient(135deg, var(--primary), var(--primary-dark));
+      color: #fff;
+      box-shadow: 0 6px 16px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.32);
+    }
+
+    .btn-green {
+      background: linear-gradient(180deg, rgba(255,255,255,0.18) 0%, rgba(255,255,255,0) 50%), linear-gradient(135deg, var(--green), #0F6B29);
+      color: #fff;
+      box-shadow: 0 6px 16px rgba(19, 138, 54, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.34);
+    }
+
+    .btn-blue {
+      background: linear-gradient(180deg, rgba(255,255,255,0.18) 0%, rgba(255,255,255,0) 50%), linear-gradient(135deg, var(--blue), #104B8E);
+      color: #fff;
+      box-shadow: 0 6px 16px rgba(21, 101, 192, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.34);
+    }
+
+    .btn-soft {
+      background: var(--primary-soft);
+      color: var(--primary);
+      border: 1px solid var(--border);
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04);
+    }
+
+    .hero-banner-top {
+      background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+      color: #fff;
+      padding: 20px 16px 24px;
+      border-bottom-left-radius: 24px;
+      border-bottom-right-radius: 24px;
+      margin-bottom: 12px;
+      box-shadow: var(--shadow-btn);
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .stat-strip {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 12px 6px;
+      margin: 0 14px 12px;
+      text-align: center;
+      box-shadow: var(--shadow-card);
+    }
+
+    .prog-track {
+      height: 9px;
+      background: var(--primary-soft);
+      border-radius: 999px;
+      overflow: hidden;
+      margin: 8px 0;
+    }
+
+    .prog-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--primary), var(--primary-dark));
+      border-radius: 999px;
+      transition: width 0.35s ease;
+    }
+
+    .menu-link {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 13px 4px;
+      border-bottom: 1px solid var(--border);
+      font-size: 13.5px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: transform 0.12s ease, color 0.15s ease;
+    }
+
+    .menu-link:active {
+      transform: translateX(3px);
+    }
+
+    .menu-link:last-child {
+      border-bottom: none;
+    }
+
+    .sub-topbar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .back-btn {
+      width: 38px;
+      height: 38px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: transform 0.13s ease, background 0.15s ease;
+    }
+
+    .back-btn:active {
+      transform: scale(0.95);
+    }
+
+    .lbl {
+      display: block;
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--muted);
+      margin-bottom: 5px;
+    }
+
+    .inp, .sel {
+      width: 100%;
+      padding: 11px 12px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 13.5px;
+      margin-bottom: 11px;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .inp:focus, .sel:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px var(--primary-soft);
+    }
+
+    .pay-app-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .pay-app-btn {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      font-weight: 800;
+      font-size: 12.5px;
+      cursor: pointer;
+      transition: transform 0.13s ease, border-color 0.15s ease;
+    }
+
+    .pay-app-btn:hover {
+      border-color: var(--primary);
+    }
+
+    .pay-app-btn:active {
+      transform: scale(0.97);
+    }
+
+    .pay-logo-chip {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .qr-timer-pill {
+      display: inline-block;
+      background: var(--primary-soft);
+      color: var(--primary);
+      font-size: 12px;
+      font-weight: 800;
+      padding: 4px 12px;
+      border-radius: 999px;
+      margin-bottom: 8px;
+    }
+
+    .saved-method-card {
+      border: 1.5px solid var(--border);
+      border-radius: 14px;
+      padding: 11px 12px;
+      margin-bottom: 8px;
+      background: var(--bg);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+
+    .saved-method-card.selected {
+      border-color: var(--primary);
+      background: var(--primary-soft);
+    }
+
+    .bottom-bar {
+      position: fixed;
+      bottom: 0;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 100%;
+      max-width: 480px;
+      height: 68px;
+      background: var(--nav-bg);
+      
+      border-top: 1px solid var(--border);
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      align-items: center;
+      z-index: 40;
+      box-shadow: 0 -6px 20px rgba(0, 0, 0, 0.08);
+    }
+
+    .b-tab {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      font-size: 10.5px;
+      font-weight: 700;
+      cursor: pointer;
+      padding: 6px 2px;
+      transition: color 0.15s ease, transform 0.12s ease;
+    }
+
+    .b-tab:active {
+      transform: scale(0.94);
+    }
+
+    .b-tab .icon-pill {
+      width: 34px;
+      height: 26px;
+      border-radius: 999px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: background 0.18s ease;
+    }
+
+    .b-tab.active {
+      color: var(--primary);
+      font-weight: 800;
+    }
+
+    .b-tab.active .icon-pill {
+      background: var(--primary-soft);
+    }
+
+    .b-center-wrap {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transform: translateY(-10px);
+    }
+
+    .b-center {
+      position: relative;
+      overflow: hidden;
+      width: 58px;
+      height: 58px;
+      border-radius: 50%;
+      border: 3px solid var(--card);
+      background: linear-gradient(180deg, rgba(255,255,255,0.2) 0%, rgba(255,255,255,0) 50%), linear-gradient(135deg, var(--primary), var(--primary-dark));
+      color: #fff;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255,255,255,0.4);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-size: 10px;
+      font-weight: 800;
+      cursor: pointer;
+      will-change: transform;
+      transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .b-center:active {
+      transform: scale(0.93);
+    }
+
+    .popup-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(10, 10, 14, 0.62);
+      
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      z-index: 80;
+    }
+
+    .popup-backdrop.open {
+      display: flex;
+    }
+
+    .popup-card {
+      width: 100%;
+      max-width: 380px;
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      padding: 22px 18px;
+      box-shadow: 0 20px 46px rgba(0, 0, 0, 0.34);
+      text-align: center;
+      animation: popIn 0.2s ease-out;
+    }
+
+    .spinner-ring {
+      width: 44px;
+      height: 44px;
+      border: 4px solid var(--border);
+      border-top-color: var(--primary);
+      border-radius: 50%;
+      margin: 0 auto 12px;
+      animation: spin360 0.75s linear infinite;
+    }
+
+    @keyframes spin360 {
+      to { transform: rotate(360deg); }
+    }
+
+    .check-circle {
+      width: 52px;
+      height: 52px;
+      border-radius: 50%;
+      background: #DCFCE7;
+      color: var(--green);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin: 0 auto 10px;
+      animation: popIn 0.25s ease-out;
+    }
+
+    .toast {
+      position: fixed;
+      top: 16px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-80px);
+      padding: 11px 16px;
+      border-radius: 14px;
+      color: #fff;
+      font-weight: 800;
+      font-size: 12.5px;
+      z-index: 120;
+      transition: transform 0.24s ease;
+      max-width: 92vw;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.24);
+    }
+
+    .toast.show {
+      transform: translateX(-50%) translateY(0);
+    }
+
+    .toast-green { background: var(--green); }
+    .toast-red { background: #B91C1C; }
+
+    .badge-status {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 800;
+    }
+
+    .badge-pending { background: #FEF3C7; color: #92400E; }
+    .badge-approved { background: #DCFCE7; color: #166534; }
+    .badge-rejected { background: #FEE2E2; color: #991B1B; }
+
+    .admin-wrap {
+      display: none;
+      max-width: 1040px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 14px;
+    }
+
+    .admin-wrap.open {
+      display: block;
+    }
+
+    .admin-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    @media (max-width: 760px) {
+      .admin-grid {
+        grid-template-columns: 1fr;
+      }
+      .admin-wrap {
+        padding: 10px;
+      }
+    }
+
+    .table-wrap {
+      width: 100%;
+      overflow-x: auto;
+    }
+
+    .row-line {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 9px 0;
+      border-bottom: 1px solid var(--border);
+      font-size: 12px;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .row-line:last-child {
+      border-bottom: none;
+    }
+  </style>
 </head>
 <body>
-    <div class="bg-canvas">
-        <div class="orb orb-1"></div>
-        <div class="orb orb-2"></div>
-        <div class="orb orb-3"></div>
+
+  <!-- CUSTOM IN-APP PULL-TO-REFRESH INDICATOR -->
+  <div id="ptr-indicator" class="ptr-indicator">
+    <span class="ptr-spin"></span>
+    <span id="ptr-text">Pull to refresh</span>
+  </div>
+
+  <div id="toast-green" class="toast toast-green">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><polyline points="20 6 9 17 4 12"/></svg>
+    <span id="toast-green-msg"></span>
+  </div>
+  <div id="toast-red" class="toast toast-red">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
+    <span id="toast-red-msg"></span>
+  </div>
+
+  <!-- CONTEXT-AWARE LOADING & CONFIRMATION POPUP -->
+  <div class="popup-backdrop" id="submit-popup">
+    <div class="popup-card">
+      <div id="submit-spinner-box">
+        <div class="spinner-ring"></div>
+        <div id="submit-loading-title" style="font-size:15px;font-weight:800;">Submitting...</div>
+        <div id="submit-loading-sub" style="font-size:12px;color:var(--muted);margin-top:4px;">Please wait a moment.</div>
+      </div>
+      <div id="submit-done-box" style="display:none;">
+        <div class="check-circle">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg>
+        </div>
+        <div id="submit-done-msg" style="font-size:15px;font-weight:800;color:var(--green);">Done!</div>
+      </div>
     </div>
-    <div class="backdrop-blur-overlay"></div>
+  </div>
 
-    <div class="auth-wrapper">
-        <div class="brand-header">
-            <div class="brand-badge">✦ Official Rewards Portal</div>
-            <h1 class="brand-title">Kit Kat Rewards</h1>
-            <p class="brand-sub">Smart daily returns, instant tasks &amp; seamless payouts</p>
+  <!-- SVG SPRITE: OFFICIAL UPI LOGO, BANK LOGO, PAYMENT APPS & NAVIGATION -->
+  <svg xmlns="http://www.w3.org/2000/svg" style="display:none;">
+    <!-- Official-style UPI Emblem -->
+    <symbol id="logo-upi-official" viewBox="0 0 48 48">
+      <rect width="48" height="48" rx="12" fill="#FFFFFF"/>
+      <polygon points="16,10 25,24 16,38" fill="#FF671F"/>
+      <polygon points="22,10 31,24 22,38" fill="#046A38"/>
+      <text x="32" y="28" fill="#1E293B" font-size="7.5" font-weight="900" font-family="sans-serif">UPI</text>
+    </symbol>
+    <!-- Bank Account Emblem -->
+    <symbol id="logo-bank-official" viewBox="0 0 48 48">
+      <rect width="48" height="48" rx="12" fill="#EFF6FF"/>
+      <polygon points="24,10 10,18 38,18" fill="#1D4ED8"/>
+      <rect x="13" y="20" width="4" height="13" rx="1" fill="#2563EB"/>
+      <rect x="22" y="20" width="4" height="13" rx="1" fill="#2563EB"/>
+      <rect x="31" y="20" width="4" height="13" rx="1" fill="#2563EB"/>
+      <rect x="10" y="34" width="28" height="4" rx="1.5" fill="#1E3A8A"/>
+    </symbol>
+    <symbol id="logo-phonepe" viewBox="0 0 36 36">
+      <rect width="36" height="36" rx="9" fill="#5F259F"/>
+      <path d="M21.5 10h-5.2a2.3 2.3 0 0 0-2.3 2.3v1.7h7.5v2.4h-7.5v6.9h2.8v-4.5h4.7a3.2 3.2 0 0 0 3.2-3.2V13.2A3.2 3.2 0 0 0 21.5 10z" fill="#fff"/>
+    </symbol>
+    <symbol id="logo-gpay" viewBox="0 0 36 36">
+      <rect width="36" height="36" rx="9" fill="#FFFFFF"/>
+      <path d="M25.6 18.2c0-.6-.1-1.2-.2-1.7H18v3.2h4.3c-.2 1-.7 1.8-1.6 2.4v2h2.6c1.5-1.4 2.3-3.4 2.3-5.9z" fill="#4285F4"/>
+      <path d="M18 26c2.1 0 3.9-.7 5.3-2l-2.6-2c-.7.5-1.6.8-2.7.8-2.1 0-3.8-1.4-4.5-3.3h-2.7v2.1A8 8 0 0 0 18 26z" fill="#34A853"/>
+      <path d="M13.5 19.5a4.8 4.8 0 0 1 0-3v-2.1h-2.7a8 8 0 0 0 0 7.2l2.7-2.1z" fill="#FBBC05"/>
+      <path d="M18 13.2c1.2 0 2.2.4 3 1.2l2.2-2.2A7.6 7.6 0 0 0 18 10a8 8 0 0 0-7.2 4.4l2.7 2.1c.7-1.9 2.4-3.3 4.5-3.3z" fill="#EA4335"/>
+    </symbol>
+    <symbol id="logo-paytm" viewBox="0 0 36 36">
+      <rect width="36" height="36" rx="9" fill="#002970"/>
+      <rect x="6" y="13" width="11" height="10" rx="2" fill="#00BAF2"/>
+      <text x="19" y="21" fill="#FFFFFF" font-size="8.5" font-weight="800" font-family="sans-serif">UPI</text>
+    </symbol>
+    <symbol id="logo-bhim" viewBox="0 0 36 36">
+      <rect width="36" height="36" rx="9" fill="#FFF7ED"/>
+      <polygon points="15,9 22,18 15,27" fill="#FF671F"/>
+      <polygon points="19,9 26,18 19,27" fill="#046A38"/>
+    </symbol>
+    <symbol id="ico-withdraw-distinct" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><rect x="4" y="18" width="16" height="3" rx="1.5"/>
+    </symbol>
+    <symbol id="ico-deposit-distinct" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><rect x="4" y="18" width="16" height="3" rx="1.5"/>
+    </symbol>
+    <symbol id="ico-online-distinct" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3 14v-2a9 9 0 0 1 18 0v2"/><rect x="2" y="13" width="4" height="6" rx="2"/><rect x="18" y="13" width="4" height="6" rx="2"/><path d="M18 19a4 4 0 0 1-4 2h-2"/>
+    </symbol>
+    <symbol id="ico-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></symbol>
+    <symbol id="ico-income" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="20" x2="12" y2="10"/><line x1="18" y1="20" x2="18" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></symbol>
+    <symbol id="ico-task" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="ico-refer" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 19a6.5 6.5 0 0 1 13 0"/><circle cx="17.5" cy="9.5" r="2.5"/><path d="M16.5 19a5 5 0 0 1 5-4.5"/></symbol>
+    <symbol id="ico-profile" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 20a8 8 0 0 1 16 0"/></symbol>
+    <symbol id="ico-back" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></symbol>
+    <symbol id="ico-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
+    <symbol id="ico-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></symbol>
+  </svg>
+
+  <!-- AUTH SCREEN -->
+  <div id="auth-screen" class="auth-page">
+    <div class="auth-scrim"></div>
+    <div class="auth-sheet">
+      <img src="{{ cfg.logo_url }}" onerror="this.src='{{ fallback }}'" class="auth-logo" alt="Logo" />
+      <h1 style="text-align:center;font-size:23px;font-weight:800;letter-spacing:-0.02em;color:#fff;">{{ cfg.site_name }}</h1>
+      <p style="text-align:center;font-size:12.5px;color:rgba(255,255,255,0.72);margin:4px 0 16px;">Classic rewards &amp; permanent member access</p>
+
+      <div class="mode-switch">
+        <button type="button" class="mode-tab active" id="tab-reg-mode" onclick="setAuthMode('register')">Register</button>
+        <button type="button" class="mode-tab" id="tab-log-mode" onclick="setAuthMode('login')">Login</button>
+      </div>
+
+      <div id="auth-err" style="display:none;background:#FFE4E8;color:#9E0018;padding:10px 12px;border-radius:12px;font-size:12px;font-weight:700;margin-bottom:10px;"></div>
+
+      <form id="auth-form">
+        <label class="lbl">Mobile Number</label>
+        <input class="inp" id="a-mobile" placeholder="10-digit mobile number" required />
+
+        <label class="lbl">Password</label>
+        <input class="inp" type="password" id="a-pass" placeholder="At least 8 characters &amp; 1 number" required />
+
+        <div id="a-reg-fields">
+          <label class="lbl">Confirm Password</label>
+          <input class="inp" type="password" id="a-cpass" placeholder="Re-enter password" />
+
+          <label class="lbl">Referral Code (Optional)</label>
+          <input class="inp" id="a-ref" placeholder="Enter invite code if you have one" />
         </div>
 
-        <div class="glass-card">
-            <div class="tab-switcher">
-                <button type="button" class="tab-btn active" id="tab-login" onclick="switchTab('login')">Sign In</button>
-                <button type="button" class="tab-btn" id="tab-register" onclick="switchTab('register')">Create Account</button>
-            </div>
-
-            {% if error %}
-            <div class="alert">{{ error }}</div>
-            {% endif %}
-            {% if success %}
-            <div class="alert success">{{ success }}</div>
-            {% endif %}
-
-            <!-- Login Form -->
-            <form method="POST" action="/auth" class="form-panel active" id="panel-login">
-                <input type="hidden" name="action" value="login">
-                <div class="input-group">
-                    <label>Mobile Number</label>
-                    <div class="input-wrap">
-                        <input type="tel" name="phone" placeholder="Enter 10-digit mobile number" required>
-                    </div>
-                </div>
-                <div class="input-group">
-                    <label>Password</label>
-                    <div class="input-wrap">
-                        <input type="password" name="password" placeholder="Enter your password" required>
-                    </div>
-                </div>
-                <button type="submit" class="submit-btn">Access Dashboard →</button>
-            </form>
-
-            <!-- Register Form -->
-            <form method="POST" action="/auth" class="form-panel" id="panel-register">
-                <input type="hidden" name="action" value="register">
-                <div class="input-group">
-                    <label>Full Name</label>
-                    <div class="input-wrap">
-                        <input type="text" name="name" placeholder="Enter your full name" required>
-                    </div>
-                </div>
-                <div class="input-group">
-                    <label>Mobile Number</label>
-                    <div class="input-wrap">
-                        <input type="tel" name="phone" placeholder="Enter 10-digit mobile number" required>
-                    </div>
-                </div>
-                <div class="input-group">
-                    <label>Create Password</label>
-                    <div class="input-wrap">
-                        <input type="password" name="password" placeholder="Choose a strong password" required>
-                    </div>
-                </div>
-                <button type="submit" class="submit-btn">Create Free Account →</button>
-                <div class="bonus-note">Instant <span>₹{{ signup_bonus }} Welcome Bonus</span> credited on registration</div>
-            </form>
+        <div style="display:flex;align-items:center;margin-bottom:14px;">
+          <label style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:rgba(255,255,255,0.8);">
+            <input type="checkbox" id="a-rem" checked /> Keep me signed in
+          </label>
         </div>
+
+        <button type="submit" class="btn btn-red" style="width:100%;" id="a-submit">Create Account</button>
+      </form>
+
+      <div style="margin-top:14px;text-align:center;">
+        <button type="button" onclick="openAdminScreen()" style="background:none;border:none;font-size:11.5px;font-weight:700;color:rgba(255,255,255,0.68);cursor:pointer;text-decoration:underline;">Admin Sign In</button>
+      </div>
     </div>
+  </div>
 
-    <script>
-        function switchTab(mode) {
-            document.getElementById('tab-login').classList.toggle('active', mode === 'login');
-            document.getElementById('tab-register').classList.toggle('active', mode === 'register');
-            document.getElementById('panel-login').classList.toggle('active', mode === 'login');
-            document.getElementById('panel-register').classList.toggle('active', mode === 'register');
-        }
-    </script>
-</body>
-</html>
-"""
-
-# ==============================================================================
-# MAIN USER APPLICATION (PREMIUM UI, CONSISTENT IMAGES, TASKS, POPUPS, QR)
-# ==============================================================================
-MAIN_TEMPLATE = """
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Kit Kat Rewards — Premium Investment &amp; Task Platform</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Outfit:wght@600;700;800;900&display=swap" rel="stylesheet">
-    <style>
-        :root {
-            --bg: #080610;
-            --surface: #120e22;
-            --surface-elevated: #1a1432;
-            --border: rgba(255, 255, 255, 0.09);
-            --primary: #8b5cf6;
-            --primary-dark: #6d28d9;
-            --accent: #ec4899;
-            --red-cta: #ef4444;
-            --red-cta-hover: #dc2626;
-            --green: #10b981;
-            --gold: #f59e0b;
-            --text: #f8fafc;
-            --muted: #94a3b8;
-        }
-        * { box-sizing: border-box; margin: 0; padding: 0; }
-        html { scroll-behavior: smooth; }
-        body {
-            font-family: 'Plus Jakarta Sans', sans-serif;
-            background: var(--bg);
-            color: var(--text);
-            min-height: 100vh;
-            padding-bottom: 92px;
-            overflow-x: hidden;
-        }
-
-        /* Animations */
-        @keyframes fadeUp {
-            from { opacity: 0; transform: translateY(18px); }
-            to { opacity: 1; transform: translateY(0); }
-        }
-        @keyframes popIn {
-            from { opacity: 0; transform: scale(0.92) translateY(14px); }
-            to { opacity: 1; transform: scale(1) translateY(0); }
-        }
-        @keyframes spin {
-            to { transform: rotate(360deg); }
-        }
-        @keyframes pulseGlow {
-            0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.45); }
-            50% { box-shadow: 0 0 0 10px rgba(239, 68, 68, 0); }
-        }
-
-        .container {
-            max-width: 1120px;
-            margin: 0 auto;
-            padding: 0 18px;
-        }
-
-        /* Top Header & Prominent Homepage Heading */
-        .top-header {
-            background: linear-gradient(180deg, rgba(24, 17, 48, 0.96) 0%, rgba(8, 6, 16, 0.9) 100%);
-            border-bottom: 1px solid var(--border);
-            padding: 20px 0 18px;
-            position: sticky;
-            top: 0;
-            z-index: 40;
-            backdrop-filter: blur(18px);
-        }
-        .header-inner {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 14px;
-            flex-wrap: wrap;
-        }
-        .site-main-heading {
-            font-family: 'Outfit', sans-serif;
-            font-size: clamp(28px, 4.5vw, 40px);
-            font-weight: 900;
-            letter-spacing: -0.03em;
-            line-height: 1.05;
-            background: linear-gradient(135deg, #ffffff 15%, #c4b5fd 55%, #f472b6 100%);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-        }
-        .site-tagline {
-            font-size: 12.5px;
-            color: var(--muted);
-            font-weight: 500;
-            margin-top: 3px;
-        }
-        .wallet-pill {
-            display: flex;
-            align-items: center;
-            gap: 12px;
-            background: var(--surface-elevated);
-            border: 1px solid rgba(139, 92, 246, 0.35);
-            padding: 10px 16px;
-            border-radius: 16px;
-            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
-        }
-        .wallet-label {
-            font-size: 11px;
-            text-transform: uppercase;
-            letter-spacing: 0.06em;
-            color: var(--muted);
-            font-weight: 700;
-        }
-        .wallet-amount {
-            font-family: 'Outfit', sans-serif;
-            font-size: 20px;
-            font-weight: 800;
-            color: #34d399;
-        }
-        .btn-mini {
-            padding: 8px 14px;
-            border-radius: 11px;
-            border: none;
-            font-family: 'Plus Jakarta Sans', sans-serif;
-            font-size: 12.5px;
-            font-weight: 700;
-            cursor: pointer;
-            transition: all 0.25s ease;
-        }
-        .btn-deposit {
-            background: linear-gradient(135deg, #8b5cf6, #ec4899);
-            color: #fff;
-        }
-        .btn-deposit:hover { transform: translateY(-1px); filter: brightness(1.08); }
-
-        /* Section Views */
-        .view-section {
-            display: none;
-            padding-top: 24px;
-            animation: fadeUp 0.45s cubic-bezier(0.16, 1, 0.3, 1);
-        }
-        .view-section.active { display: block; }
-
-        /* =====================================================================
-           BANNER CAROUSEL — FIXED PROPORTIONS, NO STRETCHING, SHRINKING, OR CROPPING
-           ===================================================================== */
-        .banner-showcase {
-            position: relative;
-            width: 100%;
-            max-width: 820px;
-            margin: 0 auto 28px;
-            background: var(--surface);
-            border: 1px solid var(--border);
-            border-radius: 22px;
-            padding: 14px;
-            box-shadow: 0 20px 45px rgba(0, 0, 0, 0.45);
-        }
-        .banner-viewport {
-            width: 100%;
-            height: 240px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            background: #0d0a1a;
-            border-radius: 14px;
-            overflow: hidden;
-            position: relative;
-        }
-        .banner-slide {
-            display: none;
-            width: 100%;
-            height: 100%;
-            align-items: center;
-            justify-content: center;
-            animation: fadeUp 0.45s ease;
-        }
-        .banner-slide.active { display: flex; }
-        .banner-slide img {
-            max-width: 100%;
-            max-height: 100%;
-            width: auto;
-            height: auto;
-            object-fit: contain;
-            border-radius: 10px;
-        }
-        .banner-dots {
-            display: flex;
-            justify-content: center;
-            gap: 8px;
-            margin-top: 12px;
-        }
-        .banner-dot {
-            width: 9px;
-            height: 9px;
-            border-radius: 999px;
-            background: rgba(255, 255, 255, 0.22);
-            border: none;
-            cursor: pointer;
-            transition: all 0.3s ease;
-        }
-        .banner-dot.active {
-            width: 26px;
-            background: linear-gradient(90deg, #8b5cf6, #ec4899);
-        }
-
-        /* Quick Action Strip */
-        .quick-strip {
-            display: grid;
-            grid-template-columns: repeat(4, 1fr);
-            gap: 12px;
-            margin-bottom: 30px;
-        }
-        .quick-card {
-            background: var(--surface);
-            border: 1px solid var(--border);
-            border-radius: 16px;
-            padding: 14px 10px;
-            text-align: center;
-            cursor: pointer;
-            transition: all 0.28s cubic-bezier(0.16, 1, 0.3, 1);
-        }
-        .quick-card:hover {
-            transform: translateY(-3px);
-            border-color: rgba(139, 92, 246, 0.45);
-            background: var(--surface-elevated);
-        }
-        .quick-icon {
-            font-size: 22px;
-            margin-bottom: 6px;
-        }
-        .quick-title {
-            font-size: 13px;
-            font-weight: 700;
-            color: #e2e8f0;
-        }
-
-        /* Section Headings */
-        .section-head {
-            display: flex;
-            align-items: flex-end;
-            justify-content: space-between;
-            margin-bottom: 20px;
-            gap: 12px;
-            flex-wrap: wrap;
-        }
-        .section-head h2 {
-            font-family: 'Outfit', sans-serif;
-            font-size: 24px;
-            font-weight: 800;
-            letter-spacing: -0.02em;
-        }
-        .min-badge {
-            padding: 6px 13px;
-            border-radius: 999px;
-            background: rgba(245, 158, 11, 0.14);
-            border: 1px solid rgba(245, 158, 11, 0.35);
-            color: #fbbf24;
-            font-size: 12.5px;
-            font-weight: 700;
-        }
-
-        /* =====================================================================
-           PRODUCT CARDS — LARGE, ATTRACTIVE LAYOUT & FIXED CONSISTENT IMAGES
-           ===================================================================== */
-        .products-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-            gap: 22px;
-        }
-        .product-card {
-            background: linear-gradient(180deg, var(--surface-elevated) 0%, var(--surface) 100%);
-            border: 1px solid var(--border);
-            border-radius: 24px;
-            padding: 20px;
-            display: flex;
-            flex-direction: column;
-            justify-content: space-between;
-            box-shadow: 0 18px 40px rgba(0, 0, 0, 0.38);
-            transition: transform 0.32s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.32s ease, box-shadow 0.32s ease;
-        }
-        .product-card:hover {
-            transform: translateY(-6px);
-            border-color: rgba(139, 92, 246, 0.5);
-            box-shadow: 0 24px 50px rgba(139, 92, 246, 0.18);
-        }
-        .product-img-frame {
-            width: 100%;
-            height: 220px;
-            background: #0c0918;
-            border: 1px solid rgba(255, 255, 255, 0.06);
-            border-radius: 16px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            padding: 12px;
-            margin-bottom: 18px;
-            position: relative;
-        }
-        .product-img-frame img {
-            max-width: 100%;
-            max-height: 100%;
-            width: auto;
-            height: auto;
-            object-fit: contain;
-            border-radius: 10px;
-            transition: transform 0.35s ease;
-        }
-        .product-card:hover .product-img-frame img {
-            transform: scale(1.03);
-        }
-        .product-tag {
-            position: absolute;
-            top: 10px;
-            left: 10px;
-            background: rgba(139, 92, 246, 0.92);
-            color: #fff;
-            font-size: 11px;
-            font-weight: 700;
-            padding: 4px 10px;
-            border-radius: 999px;
-            letter-spacing: 0.03em;
-        }
-        .product-title {
-            font-family: 'Outfit', sans-serif;
-            font-size: 21px;
-            font-weight: 800;
-            margin-bottom: 6px;
-            color: #ffffff;
-        }
-        .product-desc {
-            font-size: 13px;
-            color: var(--muted);
-            line-height: 1.5;
-            margin-bottom: 16px;
-        }
-        .metrics-box {
-            display: grid;
-            grid-template-columns: repeat(3, 1fr);
-            gap: 10px;
-            background: rgba(8, 6, 16, 0.65);
-            border: 1px solid rgba(255, 255, 255, 0.07);
-            border-radius: 16px;
-            padding: 14px 10px;
-            margin-bottom: 18px;
-            text-align: center;
-        }
-        .metric-label {
-            font-size: 11px;
-            color: var(--muted);
-            font-weight: 600;
-            margin-bottom: 4px;
-        }
-        .metric-val {
-            font-family: 'Outfit', sans-serif;
-            font-size: 17px;
-            font-weight: 800;
-            color: #fff;
-        }
-        .metric-val.green { color: #34d399; }
-        .metric-val.gold { color: #fbbf24; }
-
-        .btn-invest-red {
-            width: 100%;
-            padding: 14px 18px;
-            border: none;
-            border-radius: 14px;
-            background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
-            color: #ffffff;
-            font-family: 'Plus Jakarta Sans', sans-serif;
-            font-size: 15px;
-            font-weight: 800;
-            letter-spacing: 0.02em;
-            cursor: pointer;
-            box-shadow: 0 10px 24px -6px rgba(239, 68, 68, 0.55);
-            transition: all 0.25s ease;
-        }
-        .btn-invest-red:hover {
-            background: linear-gradient(135deg, #f87171 0%, #ef4444 100%);
-            transform: translateY(-2px);
-            box-shadow: 0 14px 28px -4px rgba(239, 68, 68, 0.7);
-        }
-
-        /* =====================================================================
-           TASKS SECTION & DEDICATED TASK VIEW
-           ===================================================================== */
-        .tasks-list {
-            display: grid;
-            gap: 16px;
-        }
-        .task-card {
-            background: var(--surface-elevated);
-            border: 1px solid var(--border);
-            border-radius: 20px;
-            padding: 20px 22px;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 16px;
-            flex-wrap: wrap;
-            transition: all 0.28s ease;
-        }
-        .task-card:hover {
-            border-color: rgba(139, 92, 246, 0.45);
-            transform: translateX(4px);
-        }
-        .task-info h3 {
-            font-family: 'Outfit', sans-serif;
-            font-size: 19px;
-            font-weight: 800;
-            color: #fff;
-            margin-bottom: 4px;
-        }
-        .task-info p {
-            font-size: 13.5px;
-            color: var(--muted);
-        }
-        .task-right {
-            display: flex;
-            align-items: center;
-            gap: 14px;
-        }
-        .reward-chip {
-            padding: 8px 14px;
-            border-radius: 12px;
-            background: rgba(16, 185, 129, 0.14);
-            border: 1px solid rgba(16, 185, 129, 0.35);
-            color: #34d399;
-            font-family: 'Outfit', sans-serif;
-            font-size: 17px;
-            font-weight: 800;
-        }
-        .btn-view-task {
-            padding: 11px 18px;
-            border-radius: 12px;
-            border: none;
-            background: linear-gradient(135deg, #7c3aed, #a855f7);
-            color: #fff;
-            font-weight: 700;
-            font-size: 13.5px;
-            cursor: pointer;
-            transition: all 0.25s ease;
-        }
-        .btn-view-task:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 8px 20px rgba(124, 58, 237, 0.45);
-        }
-
-        /* Dedicated Single Task View */
-        .task-detail-box {
-            background: linear-gradient(180deg, var(--surface-elevated), var(--surface));
-            border: 1px solid rgba(139, 92, 246, 0.35);
-            border-radius: 26px;
-            padding: 36px 26px;
-            text-align: center;
-            max-width: 640px;
-            margin: 10px auto;
-            box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
-            animation: popIn 0.35s ease;
-        }
-        .task-detail-instruction {
-            font-family: 'Outfit', sans-serif;
-            font-size: clamp(24px, 4vw, 32px);
-            font-weight: 800;
-            color: #ffffff;
-            margin: 22px 0 26px;
-            line-height: 1.25;
-        }
-        .btn-complete-task {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            gap: 10px;
-            padding: 16px 34px;
-            border-radius: 16px;
-            border: none;
-            background: linear-gradient(135deg, #10b981 0%, #059669 100%);
-            color: #ffffff;
-            font-family: 'Plus Jakarta Sans', sans-serif;
-            font-size: 16px;
-            font-weight: 800;
-            text-decoration: none;
-            cursor: pointer;
-            box-shadow: 0 12px 28px -6px rgba(16, 185, 129, 0.55);
-            transition: all 0.25s ease;
-        }
-        .btn-complete-task:hover {
-            transform: translateY(-2px);
-            filter: brightness(1.07);
-        }
-        .gift-hint-card {
-            margin-top: 26px;
-            padding: 16px;
-            border-radius: 16px;
-            background: rgba(255, 255, 255, 0.04);
-            border: 1px solid rgba(255, 255, 255, 0.08);
-            font-size: 13.5px;
-            color: #cbd5e1;
-            line-height: 1.6;
-        }
-
-        /* =====================================================================
-           GIFT CODE & WALLET / QR CODE GENERATOR SECTION
-           ===================================================================== */
-        .panel-card {
-            background: var(--surface-elevated);
-            border: 1px solid var(--border);
-            border-radius: 22px;
-            padding: 24px;
-            margin-bottom: 20px;
-        }
-        .form-row {
-            display: flex;
-            gap: 12px;
-            flex-wrap: wrap;
-        }
-        .text-input {
-            flex: 1;
-            min-width: 200px;
-            padding: 13px 16px;
-            border-radius: 13px;
-            border: 1px solid rgba(255, 255, 255, 0.14);
-            background: rgba(8, 6, 16, 0.8);
-            color: #fff;
-            font-family: 'Plus Jakarta Sans', sans-serif;
-            font-size: 14.5px;
-            outline: none;
-        }
-        .text-input:focus { border-color: #8b5cf6; }
-
-        /* Payment Apps Grid */
-        .upi-apps-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-            gap: 12px;
-            margin: 16px 0 20px;
-        }
-        .upi-app-card {
-            background: rgba(8, 6, 16, 0.72);
-            border: 1.5px solid rgba(255, 255, 255, 0.1);
-            border-radius: 16px;
-            padding: 14px 10px;
-            text-align: center;
-            cursor: pointer;
-            transition: all 0.25s ease;
-        }
-        .upi-app-card.selected, .upi-app-card:hover {
-            border-color: #a855f7;
-            background: rgba(139, 92, 246, 0.14);
-            transform: translateY(-2px);
-        }
-        .app-logo-badge {
-            width: 46px;
-            height: 46px;
-            border-radius: 14px;
-            margin: 0 auto 8px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-weight: 900;
-            font-size: 15px;
-            box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
-        }
-        .logo-gpay { background: #ffffff; color: #1f2937; }
-        .logo-phonepe { background: #5f259f; color: #ffffff; }
-        .logo-paytm { background: #00baf2; color: #002970; }
-        .logo-bhim { background: #f97316; color: #ffffff; }
-
-        .qr-stage {
-            margin-top: 20px;
-            padding: 24px;
-            border-radius: 18px;
-            background: rgba(8, 6, 16, 0.8);
-            border: 1px dashed rgba(139, 92, 246, 0.4);
-            text-align: center;
-            display: none;
-        }
-        .qr-loader {
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            gap: 12px;
-            padding: 20px 0;
-        }
-        .spinner {
-            width: 44px;
-            height: 44px;
-            border: 4px solid rgba(139, 92, 246, 0.25);
-            border-top-color: #a855f7;
-            border-radius: 50%;
-            animation: spin 0.85s linear infinite;
-        }
-        .qr-result-box img {
-            width: 210px;
-            height: 210px;
-            background: #fff;
-            padding: 12px;
-            border-radius: 16px;
-            margin: 12px auto;
-            display: block;
-        }
-
-        /* =====================================================================
-           MODALS / POPUPS (INVEST NOW POPUP & 2-MINUTE RANDOM PRODUCT POPUP)
-           ===================================================================== */
-        .modal-backdrop {
-            position: fixed;
-            inset: 0;
-            background: rgba(5, 4, 12, 0.78);
-            backdrop-filter: blur(12px);
-            -webkit-backdrop-filter: blur(12px);
-            z-index: 100;
-            display: none;
-            align-items: center;
-            justify-content: center;
-            padding: 18px;
-        }
-        .modal-backdrop.open { display: flex; }
-        .modal-card {
-            position: relative;
-            width: 100%;
-            max-width: 440px;
-            background: linear-gradient(180deg, #1e1738 0%, #110d21 100%);
-            border: 1px solid rgba(168, 85, 247, 0.4);
-            border-radius: 26px;
-            padding: 26px;
-            box-shadow: 0 30px 70px rgba(0, 0, 0, 0.8);
-            animation: popIn 0.35s cubic-bezier(0.16, 1, 0.3, 1);
-            text-align: center;
-        }
-        .modal-close-x {
-            position: absolute;
-            top: 16px;
-            right: 16px;
-            width: 36px;
-            height: 36px;
-            border-radius: 50%;
-            border: 1px solid rgba(255, 255, 255, 0.15);
-            background: rgba(255, 255, 255, 0.08);
-            color: #fff;
-            font-size: 18px;
-            font-weight: 700;
-            cursor: pointer;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            transition: all 0.2s ease;
-        }
-        .modal-close-x:hover {
-            background: #ef4444;
-            border-color: #ef4444;
-            transform: rotate(90deg);
-        }
-        .promo-pill {
-            display: inline-block;
-            padding: 6px 14px;
-            border-radius: 999px;
-            background: linear-gradient(135deg, #f59e0b, #ef4444);
-            color: #fff;
-            font-size: 12px;
-            font-weight: 800;
-            text-transform: uppercase;
-            letter-spacing: 0.06em;
-            margin-bottom: 12px;
-        }
-        .modal-img-wrap {
-            width: 100%;
-            height: 190px;
-            background: #0b0816;
-            border-radius: 16px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            padding: 10px;
-            margin: 14px 0;
-        }
-        .modal-img-wrap img {
-            max-width: 100%;
-            max-height: 100%;
-            width: auto;
-            height: auto;
-            object-fit: contain;
-            border-radius: 10px;
-        }
-
-        /* Bottom Navigation */
-        .bottom-nav {
-            position: fixed;
-            bottom: 0;
-            left: 0;
-            right: 0;
-            background: rgba(14, 10, 28, 0.94);
-            backdrop-filter: blur(18px);
-            border-top: 1px solid var(--border);
-            display: grid;
-            grid-template-columns: repeat(5, 1fr);
-            padding: 10px 6px;
-            z-index: 50;
-        }
-        .nav-item {
-            background: none;
-            border: none;
-            color: var(--muted);
-            font-family: 'Plus Jakarta Sans', sans-serif;
-            font-size: 11.5px;
-            font-weight: 700;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            gap: 4px;
-            cursor: pointer;
-            transition: color 0.2s ease;
-        }
-        .nav-item.active { color: #c084fc; }
-        .nav-item span.ico { font-size: 19px; }
-
-        /* Toast Notification */
-        .toast {
-            position: fixed;
-            top: 86px;
-            right: 20px;
-            background: #1e1b38;
-            border: 1px solid #8b5cf6;
-            color: #fff;
-            padding: 13px 18px;
-            border-radius: 14px;
-            font-size: 13.5px;
-            font-weight: 600;
-            box-shadow: 0 14px 34px rgba(0, 0, 0, 0.55);
-            z-index: 200;
-            display: none;
-            animation: popIn 0.3s ease;
-        }
-
-        @media (max-width: 640px) {
-            .banner-viewport { height: 185px; }
-            .quick-strip { grid-template-columns: repeat(2, 1fr); }
-            .products-grid { grid-template-columns: 1fr; }
-        }
-    </style>
-</head>
-<body>
-    <div id="toast" class="toast"></div>
-
-    <!-- Top Header with Large "Kit Kat Rewards" Heading -->
-    <header class="top-header">
-        <div class="container header-inner">
-            <div>
-                <h1 class="site-main-heading">Kit Kat Rewards</h1>
-                <p class="site-tagline">Welcome back, {{ user['name'] }} • Verified Member</p>
-            </div>
-            <div class="wallet-pill">
-                <div>
-                    <div class="wallet-label">Available Balance</div>
-                    <div class="wallet-amount" id="header-balance">₹{{ "%.2f"|format(user['balance']) }}</div>
-                </div>
-                <button class="btn-mini btn-deposit" onclick="switchView('wallet')">+ Add Funds</button>
-            </div>
+  <div class="shell" id="main-shell" style="display:none;">
+    <section id="page-home" class="page active">
+      <div class="home-top-red-bar" style="animation: slideUpItem 0.3s ease-out both;">
+        <div class="home-user-meta">
+          <div class="home-user-name" id="home-bar-name">Member</div>
+          <div class="home-user-bal" id="home-bar-bal">Available Fund: ₹0</div>
         </div>
-    </header>
+        <button type="button" id="top-refresh-btn" class="app-refresh-btn" onclick="triggerCustomRefresh()" aria-label="Refresh">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+        </button>
+        <img id="home-bar-pfp" src="{{ fallback }}" onerror="this.src='{{ fallback }}'" class="home-pfp" onclick="goTab('profile', true)" alt="Profile" />
+      </div>
 
-    <main class="container">
-        <!-- ==================== 1. HOME VIEW ==================== -->
-        <section id="view-home" class="view-section active">
-            <!-- Fixed-Proportion Banner Slider -->
-            <div class="banner-showcase">
-                <div class="banner-viewport">
-                    {% for b in banners %}
-                    <div class="banner-slide {% if loop.first %}active{% endif %}">
-                        <img src="{{ b }}" alt="Kit Kat Rewards Banner {{ loop.index }}" loading="lazy">
-                    </div>
-                    {% endfor %}
-                </div>
-                <div class="banner-dots">
-                    {% for b in banners %}
-                    <button class="banner-dot {% if loop.first %}active{% endif %}" onclick="goBanner({{ loop.index0 }})"></button>
-                    {% endfor %}
-                </div>
-            </div>
+      <!-- HOMEPAGE BANNER: FITS COMPLETELY INSIDE CONTAINER WITHOUT CROPPING -->
+      <div class="hero-slider" id="hero-slider"></div>
 
-            <!-- Quick Navigation Strip -->
-            <div class="quick-strip">
-                <div class="quick-card" onclick="switchView('tasks')">
-                    <div class="quick-icon">🎯</div>
-                    <div class="quick-title">Daily Tasks</div>
-                </div>
-                <div class="quick-card" onclick="switchView('gift')">
-                    <div class="quick-icon">🎁</div>
-                    <div class="quick-title">Gift Code</div>
-                </div>
-                <div class="quick-card" onclick="switchView('wallet')">
-                    <div class="quick-icon">💳</div>
-                    <div class="quick-title">Add Cash / QR</div>
-                </div>
-                <div class="quick-card" onclick="switchView('portfolio')">
-                    <div class="quick-icon">📈</div>
-                    <div class="quick-title">My Plans</div>
-                </div>
-            </div>
-
-            <!-- Products Grid -->
-            <div class="section-head">
-                <h2>Featured Investment Plans</h2>
-                <div class="min-badge">Minimum Investment: ₹{{ min_investment }}</div>
-            </div>
-
-            <div class="products-grid">
-                {% for p in products %}
-                {% set total_ret = p['daily_return'] * p['days'] %}
-                <div class="product-card">
-                    <div>
-                        <div class="product-img-frame">
-                            <span class="product-tag">{{ p['badge'] }}</span>
-                            <img src="{{ p['image'] }}" alt="{{ p['name'] }}" loading="lazy">
-                        </div>
-                        <h3 class="product-title">{{ p['name'] }}</h3>
-                        <p class="product-desc">{{ p['description'] }}</p>
-
-                        <div class="metrics-box">
-                            <div>
-                                <div class="metric-label">Investment</div>
-                                <div class="metric-val">₹{{ p['price']|int }}</div>
-                            </div>
-                            <div>
-                                <div class="metric-label">Daily Return</div>
-                                <div class="metric-val green">₹{{ p['daily_return']|int }}</div>
-                            </div>
-                            <div>
-                                <div class="metric-label">Total Return</div>
-                                <div class="metric-val gold">₹{{ total_ret|int }}</div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <button class="btn-invest-red"
-                        onclick='openProductModal({{ p|tojson }})'>
-                        Invest Now
-                    </button>
-                </div>
-                {% endfor %}
-            </div>
-        </section>
-
-        <!-- ==================== 2. TASKS LIST VIEW ==================== -->
-        <section id="view-tasks" class="view-section">
-            <div class="section-head">
-                <h2>Reward Tasks</h2>
-                <div class="min-badge">Complete &amp; Redeem via Gift Code</div>
-            </div>
-
-            <div class="tasks-list">
-                {% for t in tasks %}
-                <div class="task-card">
-                    <div class="task-info">
-                        <h3>{{ loop.index }}. {{ t['title'] }}</h3>
-                        <p>{{ t['subtitle'] }}</p>
-                    </div>
-                    <div class="task-right">
-                        <div class="reward-chip">₹{{ t['reward']|int }}</div>
-                        <button class="btn-view-task" onclick='openTaskDetail({{ t|tojson }})'>View Task</button>
-                    </div>
-                </div>
-                {% endfor %}
-            </div>
-        </section>
-
-        <!-- ==================== 2B. DEDICATED TASK DETAIL VIEW ==================== -->
-        <section id="view-task-detail" class="view-section">
-            <button class="btn-mini" style="background: rgba(255,255,255,0.1); color:#fff; margin-bottom:14px;" onclick="switchView('tasks')">← Back to All Tasks</button>
-            <div class="task-detail-box">
-                <span class="promo-pill" id="td-badge">Earn ₹10 Reward</span>
-                <h2 id="td-title" style="font-family:'Outfit',sans-serif; font-size:26px; margin-top:6px;">Task Title</h2>
-                <p id="td-subtitle" style="color:var(--muted); margin-top:6px; font-size:14px;">Task description</p>
-
-                <div class="task-detail-instruction">
-                    Click on the Complete Task button.
-                </div>
-
-                <a id="td-bot-link" href="#" target="_blank" rel="noopener noreferrer" class="btn-complete-task">
-                    Complete Task ↗
-                </a>
-
-                <div class="gift-hint-card">
-                    After clicking <strong>Complete Task</strong>, our Telegram bot will provide you with a unique reward code.<br>
-                    Copy that code and enter it in the <strong>Gift Code</strong> section to credit your wallet immediately.
-                    <div style="margin-top:12px;">
-                        <button class="btn-view-task" onclick="switchView('gift')">Go to Gift Code Section →</button>
-                    </div>
-                </div>
-            </div>
-        </section>
-
-        <!-- ==================== 3. GIFT CODE SECTION ==================== -->
-        <section id="view-gift" class="view-section">
-            <div class="section-head">
-                <h2>Redeem Gift Code</h2>
-                <div class="min-badge">Instant Wallet Credit</div>
-            </div>
-            <div class="panel-card">
-                <p style="color:var(--muted); font-size:14px; margin-bottom:16px;">
-                    Enter the reward code received from our Telegram bot after completing a task.
-                </p>
-                <div class="form-row">
-                    <input type="text" id="gift-code-input" class="text-input" placeholder="Enter Gift Code (e.g., KITKAT45)" style="text-transform:uppercase;">
-                    <button class="btn-view-task" style="padding:13px 26px;" onclick="redeemGiftCode()">Claim Reward</button>
-                </div>
-            </div>
-        </section>
-
-        <!-- ==================== 4. WALLET / QR CODE PAYMENT SECTION ==================== -->
-        <section id="view-wallet" class="view-section">
-            <div class="section-head">
-                <h2>Deposit &amp; Withdraw</h2>
-                <div class="min-badge">UPI ID: {{ upi_id }}</div>
-            </div>
-
-            <div class="panel-card">
-                <h3 style="font-family:'Outfit',sans-serif; font-size:20px; margin-bottom:6px;">Add Balance via UPI QR</h3>
-                <p style="color:var(--muted); font-size:13.5px;">Select your preferred payment app, enter amount (minimum ₹{{ min_investment }}), and generate your QR code.</p>
-
-                <div class="upi-apps-grid">
-                    <div class="upi-app-card selected" onclick="selectUpiApp(this, 'Google Pay')">
-                        <div class="app-logo-badge logo-gpay">G Pay</div>
-                        <div style="font-size:13px; font-weight:700;">Google Pay</div>
-                    </div>
-                    <div class="upi-app-card" onclick="selectUpiApp(this, 'PhonePe')">
-                        <div class="app-logo-badge logo-phonepe">Pe</div>
-                        <div style="font-size:13px; font-weight:700;">PhonePe</div>
-                    </div>
-                    <div class="upi-app-card" onclick="selectUpiApp(this, 'Paytm')">
-                        <div class="app-logo-badge logo-paytm">Paytm</div>
-                        <div style="font-size:13px; font-weight:700;">Paytm</div>
-                    </div>
-                    <div class="upi-app-card" onclick="selectUpiApp(this, 'BHIM UPI')">
-                        <div class="app-logo-badge logo-bhim">BHIM</div>
-                        <div style="font-size:13px; font-weight:700;">BHIM UPI</div>
-                    </div>
-                </div>
-
-                <div class="form-row">
-                    <input type="number" id="deposit-amount" class="text-input" min="{{ min_investment }}" value="{{ min_investment }}" placeholder="Enter Amount (Min ₹{{ min_investment }})">
-                    <button class="btn-view-task" style="padding:13px 24px;" onclick="generatePaymentQR()">Generate QR Code</button>
-                </div>
-
-                <div class="qr-stage" id="qr-stage">
-                    <div class="qr-loader" id="qr-loader">
-                        <div class="spinner"></div>
-                        <div style="font-weight:700; font-size:15px; color:#c4b5fd;">Generating QR...</div>
-                    </div>
-                    <div class="qr-result-box" id="qr-result" style="display:none;">
-                        <div style="font-size:13px; color:#94a3b8;">Scan with <strong id="qr-app-label" style="color:#fff;">Google Pay</strong> to pay <strong id="qr-amt-label" style="color:#34d399;">₹220</strong></div>
-                        <img id="qr-image" src="" alt="UPI Payment QR Code">
-                        <div style="font-size:12.5px; color:#cbd5e1; margin-bottom:14px;">UPI ID: <strong>{{ upi_id }}</strong></div>
-                        <div class="form-row" style="max-width:420px; margin:0 auto;">
-                            <input type="text" id="utr-input" class="text-input" placeholder="Enter 12-digit UTR / Ref Number">
-                            <button class="btn-complete-task" style="padding:12px 20px; font-size:14px;" onclick="submitDepositUTR()">Submit Payment</button>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <div class="panel-card">
-                <h3 style="font-family:'Outfit',sans-serif; font-size:20px; margin-bottom:12px;">Withdraw Earnings</h3>
-                <div class="form-row">
-                    <input type="number" id="withdraw-amount" class="text-input" placeholder="Amount (Min ₹200)">
-                    <input type="text" id="withdraw-upi" class="text-input" placeholder="Your UPI ID (e.g. name@oksbi)">
-                    <button class="btn-invest-red" style="width:auto; padding:13px 24px;" onclick="submitWithdrawal()">Withdraw</button>
-                </div>
-            </div>
-        </section>
-
-        <!-- ==================== 5. PORTFOLIO / MY PLANS VIEW ==================== -->
-        <section id="view-portfolio" class="view-section">
-            <div class="section-head">
-                <h2>My Active Plans &amp; History</h2>
-                <a href="/logout" class="btn-mini" style="background:rgba(239,68,68,0.18); color:#fca5a5; text-decoration:none;">Sign Out</a>
-            </div>
-            <div class="panel-card">
-                <h3 style="font-family:'Outfit',sans-serif; font-size:18px; margin-bottom:14px;">Active Investments</h3>
-                {% if investments %}
-                    {% for inv in investments %}
-                    <div style="padding:14px; border-radius:14px; background:rgba(8,6,16,0.65); border:1px solid var(--border); margin-bottom:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-                        <div>
-                            <div style="font-weight:800; font-size:16px;">{{ inv['product_name'] }}</div>
-                            <div style="font-size:12.5px; color:var(--muted);">Invested: ₹{{ inv['amount']|int }} • Daily: ₹{{ inv['daily_return']|int }} • Total: ₹{{ inv['total_return']|int }}</div>
-                        </div>
-                        <span style="padding:5px 12px; border-radius:999px; background:rgba(16,185,129,0.16); color:#34d399; font-size:12px; font-weight:700;">{{ inv['status'] }}</span>
-                    </div>
-                    {% endfor %}
-                {% else %}
-                    <p style="color:var(--muted); font-size:14px;">No active plans yet. Select any plan from ₹{{ min_investment }} on the Home tab to start earning daily returns.</p>
-                {% endif %}
-            </div>
-        </section>
-    </main>
-
-    <!-- ==================== PRODUCT POPUP MODAL (INVEST NOW & 2-MIN RANDOM POPUP) ==================== -->
-    <div class="modal-backdrop" id="product-modal">
-        <div class="modal-card">
-            <button class="modal-close-x" onclick="closeProductModal()" aria-label="Close popup">✕</button>
-            <div class="promo-pill" id="modal-promo-heading">Best Product of Today</div>
-            <h3 id="modal-product-name" style="font-family:'Outfit',sans-serif; font-size:24px; font-weight:800;">Product Name</h3>
-
-            <div class="modal-img-wrap">
-                <img id="modal-product-img" src="" alt="Featured Product">
-            </div>
-
-            <div class="metrics-box">
-                <div>
-                    <div class="metric-label">Investment</div>
-                    <div class="metric-val" id="modal-price">₹220</div>
-                </div>
-                <div>
-                    <div class="metric-label">Daily Return</div>
-                    <div class="metric-val green" id="modal-daily">₹35</div>
-                </div>
-                <div>
-                    <div class="metric-label">Total Return</div>
-                    <div class="metric-val gold" id="modal-total">₹525</div>
-                </div>
-            </div>
-
-            <button class="btn-invest-red" id="modal-confirm-btn" onclick="confirmInvestment()">Confirm &amp; Invest Now</button>
+      <!-- SLOW, SMOOTH HORIZONTAL SLIDING PURCHASE ACTIVITY BAR -->
+      <div class="activity-ticker" aria-label="Live Purchase Activity">
+        <span class="activity-tag">{{ activity_badge }}</span>
+        <div class="activity-viewport">
+          <div class="activity-track">
+            {% for item in activity_feed %}
+              <span class="activity-item"><span class="activity-dot"></span>{{ item }}</span>
+            {% endfor %}
+            {% for item in activity_feed %}
+              <span class="activity-item"><span class="activity-dot"></span>{{ item }}</span>
+            {% endfor %}
+          </div>
         </div>
-    </div>
+      </div>
 
-    <!-- Bottom Navigation -->
-    <nav class="bottom-nav">
-        <button class="nav-item active" id="nav-home" onclick="switchView('home')"><span class="ico">🏠</span>Home</button>
-        <button class="nav-item" id="nav-tasks" onclick="switchView('tasks')"><span class="ico">🎯</span>Tasks</button>
-        <button class="nav-item" id="nav-gift" onclick="switchView('gift')"><span class="ico">🎁</span>Gift Code</button>
-        <button class="nav-item" id="nav-wallet" onclick="switchView('wallet')"><span class="ico">💳</span>Wallet</button>
-        <button class="nav-item" id="nav-portfolio" onclick="switchView('portfolio')"><span class="ico">👤</span>Account</button>
+      <div class="grid-3">
+        <div class="premium-tile" onclick="openSubpage('page-withdraw', true)">
+          <div class="premium-icon-ring" style="background:var(--primary-soft);color:var(--primary);">
+            <svg width="22" height="22"><use href="#ico-withdraw-distinct"/></svg>
+          </div>
+          <span style="font-size:12px;font-weight:800;">Withdrawal</span>
+        </div>
+        <div class="premium-tile" onclick="openSubpage('page-recharge', true)">
+          <div class="premium-icon-ring" style="background:linear-gradient(135deg,#DCFCE7,#BBF7D0);color:var(--green);">
+            <svg width="22" height="22"><use href="#ico-deposit-distinct"/></svg>
+          </div>
+          <span style="font-size:12px;font-weight:800;">Deposit</span>
+        </div>
+        <div class="premium-tile" onclick="openSubpage('page-support', true)">
+          <div class="premium-icon-ring" style="background:linear-gradient(135deg,#DBEAFE,#BFDBFE);color:var(--blue);">
+            <svg width="22" height="22"><use href="#ico-online-distinct"/></svg>
+          </div>
+          <span style="font-size:12px;font-weight:800;">Online ({{ cfg.online_users_count }})</span>
+        </div>
+      </div>
+
+      <div class="ann-strip"><span>{{ ann_text }}</span></div>
+
+      <div class="seg-tabs">
+        <button type="button" class="seg-btn active" id="seg-normal" onclick="selectPlanCat('normal')">Normal Product</button>
+        <button type="button" class="seg-btn" id="seg-vip" onclick="selectPlanCat('vip')">VIP Product</button>
+      </div>
+
+      <div id="plans-list"></div>
+    </section>
+
+    <section id="page-income" class="page" style="padding:0;">
+      <div class="hero-banner-top">
+        <h2 style="font-size:20px;font-weight:800;">Income &amp; Holdings</h2>
+        <div style="margin-top:8px;font-size:12px;background:rgba(0,0,0,0.22);display:inline-block;padding:4px 12px;border-radius:999px;">
+          Clock: <span id="inc-clock">00:00:00</span>
+        </div>
+      </div>
+      <div class="grid-2" style="padding:0 14px;">
+        <div class="card"><div style="font-size:11px;color:var(--muted);font-weight:700;">Total Income</div><div id="inc-total" style="font-size:21px;font-weight:800;color:var(--green);margin-top:2px;">₹0</div></div>
+        <div class="card"><div style="font-size:11px;color:var(--muted);font-weight:700;">Total Investment</div><div id="inc-invest" style="font-size:21px;font-weight:800;color:var(--primary);margin-top:2px;">₹0</div></div>
+      </div>
+      <div class="card" style="margin:0 14px 14px;">
+        <h3 style="font-size:15px;font-weight:800;margin-bottom:8px;">Purchased Plans</h3>
+        <div id="inc-orders"></div>
+      </div>
+    </section>
+
+    <section id="page-task" class="page">
+      <div class="grid-2">
+        <div class="card"><div style="font-size:11px;color:var(--muted);font-weight:700;">Task Completed</div><div id="t-done" style="font-size:21px;font-weight:800;color:var(--blue);margin-top:2px;">0</div></div>
+        <div class="card"><div style="font-size:11px;color:var(--muted);font-weight:700;">Earning (₹)</div><div id="t-earn" style="font-size:21px;font-weight:800;color:var(--green);margin-top:2px;">₹0</div></div>
+      </div>
+      <div id="tasks-list"></div>
+    </section>
+
+    <section id="page-refer" class="page" style="padding:0;">
+      <div class="hero-banner-top">
+        <h2 style="font-size:20px;font-weight:800;">Refer &amp; Earn</h2>
+        <div id="r-total-big" style="font-size:28px;font-weight:800;margin-top:6px;">0</div>
+        <div style="font-size:12px;opacity:0.9;">Users Referred</div>
+      </div>
+      <div class="stat-strip">
+        <div><div id="r-stat-cnt" style="font-size:16px;font-weight:800;">0</div><div style="font-size:11px;color:var(--muted);">Referred</div></div>
+        <div><div style="font-size:16px;font-weight:800;color:var(--green);">{{ cfg.referral_commission_pct }}%</div><div style="font-size:11px;color:var(--muted);">Per Recharge</div></div>
+        <div><div style="font-size:16px;font-weight:800;color:var(--primary);">₹{{ cfg.referral_milestone_bonus }}</div><div style="font-size:11px;color:var(--muted);">{{ cfg.referral_milestone_count }} Invites Bonus</div></div>
+      </div>
+
+      <div class="card" style="margin:0 14px 12px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:800;">
+          <span>Milestone Reward Progress</span>
+          <span style="color:var(--primary);" id="r-prog-label">0 / {{ cfg.referral_milestone_count }} Invites</span>
+        </div>
+        <div class="prog-track"><div class="prog-fill" id="r-prog-bar" style="width:0%;"></div></div>
+        <div style="font-size:11px;color:var(--muted);">Earn {{ cfg.referral_commission_pct }}% on every referral recharge plus ₹{{ cfg.referral_milestone_bonus }} at {{ cfg.referral_milestone_count }} referrals.</div>
+      </div>
+
+      <div class="card" style="margin:0 14px 12px;">
+        <div style="font-size:12px;color:var(--muted);font-weight:700;">Your Referral Code</div>
+        <div id="r-code" style="font-size:17px;font-weight:800;color:var(--primary);margin:2px 0 6px;"></div>
+        <div id="r-url" style="font-size:11px;color:var(--muted);word-break:break-all;margin-bottom:10px;"></div>
+        <div class="grid-2">
+          <button type="button" class="btn btn-red" onclick="copyInvite(false)">Copy Code</button>
+          <button type="button" class="btn btn-blue" onclick="copyInvite(true)">Copy Link</button>
+        </div>
+      </div>
+
+      <div class="card" style="margin:0 14px 14px;">
+        <h3 style="font-size:14px;font-weight:800;margin-bottom:6px;">Referred Users</h3>
+        <div id="r-list"></div>
+      </div>
+    </section>
+
+    <section id="page-profile" class="page" style="padding:0;">
+      <div class="hero-banner-top" style="position:relative;">
+        <button type="button" onclick="openSubpage('page-settings', true)" aria-label="Settings" style="position:absolute;top:16px;right:14px;width:36px;height:36px;border-radius:12px;border:none;background:rgba(255,255,255,0.22);color:#fff;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;">
+          <svg width="18" height="18"><use href="#ico-gear"/></svg>
+        </button>
+        <h2 style="font-size:20px;font-weight:800;">Profile</h2>
+      </div>
+
+      <div class="card" style="margin:0 14px 12px;display:flex;align-items:center;gap:12px;">
+        <img id="p-avatar" src="{{ fallback }}" onerror="this.src='{{ fallback }}'" style="width:60px;height:60px;border-radius:50%;object-fit:contain;background:var(--bg);border:2px solid var(--primary);flex-shrink:0;" />
+        <div style="min-width:0;">
+          <div id="p-name" style="font-size:16px;font-weight:800;"></div>
+          <div id="p-uid" style="font-size:11px;color:var(--muted);font-weight:600;"></div>
+          <span style="display:inline-block;margin-top:5px;background:var(--primary-soft);color:var(--primary);font-size:11px;font-weight:800;padding:2px 9px;border-radius:999px;">Member Active</span>
+        </div>
+      </div>
+
+      <div class="grid-2" style="padding:0 14px;">
+        <div class="card"><div style="font-size:11px;color:var(--muted);font-weight:700;">Available Fund</div><div id="p-fund" style="font-size:21px;font-weight:800;color:var(--primary);margin-top:2px;">₹0</div></div>
+        <div class="card"><div style="font-size:11px;color:var(--muted);font-weight:700;">Income</div><div id="p-inc" style="font-size:21px;font-weight:800;color:var(--green);margin-top:2px;">₹0</div></div>
+      </div>
+
+      <div class="grid-2" style="padding:0 14px;margin-bottom:12px;">
+        <button type="button" class="btn btn-red" onclick="openSubpage('page-withdraw', true)">Withdrawal</button>
+        <button type="button" class="btn btn-green" onclick="openSubpage('page-recharge', true)">Recharge</button>
+      </div>
+
+      <div class="card" style="margin:0 14px 14px;">
+        <div class="menu-link" onclick="openSubpage('page-rec-history', true)"><span>Recharge History</span><svg width="16" height="16"><use href="#ico-chevron"/></svg></div>
+        <div class="menu-link" onclick="openSubpage('page-wd-history', true)"><span>Withdrawal History</span><svg width="16" height="16"><use href="#ico-chevron"/></svg></div>
+        <div class="menu-link" onclick="openSubpage('page-support', true)"><span>Support</span><svg width="16" height="16"><use href="#ico-chevron"/></svg></div>
+        <div class="menu-link" onclick="openSubpage('page-bonus', true)"><span>Daily Bonus (₹{{ cfg.daily_bonus_amount }})</span><svg width="16" height="16"><use href="#ico-chevron"/></svg></div>
+        <div class="menu-link" onclick="openSubpage('page-gift', true)"><span>Gift Codes</span><svg width="16" height="16"><use href="#ico-chevron"/></svg></div>
+        <div class="menu-link" style="color:var(--primary);" onclick="logoutNow()"><span>Logout</span><svg width="16" height="16"><use href="#ico-chevron"/></svg></div>
+      </div>
+    </section>
+
+    <section id="page-recharge" class="page">
+      <div class="sub-topbar">
+        <button type="button" class="back-btn" onclick="goBackOrHome()"><svg width="18" height="18"><use href="#ico-back"/></svg></button>
+        <h2 style="font-size:19px;font-weight:800;">Recharge Fund</h2>
+      </div>
+
+      <div class="card" style="background:linear-gradient(135deg,var(--primary),var(--primary-dark));color:#fff;">
+        <div style="font-size:12px;opacity:0.9;">Available Fund Balance</div>
+        <div id="rec-page-bal" style="font-size:28px;font-weight:800;margin:4px 0;">₹0</div>
+        <div style="font-size:12px;opacity:0.9;">Payee: <b>Kit Kat</b> · Min Deposit: ₹{{ cfg.min_deposit }}</div>
+      </div>
+
+      <div class="card">
+        <label class="lbl">Choose Amount</label>
+        <div class="grid-3" style="margin-bottom:10px;">
+          <button type="button" class="btn btn-soft" onclick="setRechargeAmount(200)">₹200</button>
+          <button type="button" class="btn btn-soft" onclick="setRechargeAmount(500)">₹500</button>
+          <button type="button" class="btn btn-soft" onclick="setRechargeAmount(1000)">₹1,000</button>
+        </div>
+
+        <label class="lbl">Or Enter Custom Amount</label>
+        <input class="inp" type="number" id="rec-amt-inp" placeholder="Minimum ₹{{ cfg.min_deposit }}" />
+
+        <div style="border-top:1px dashed var(--border);padding-top:12px;margin-top:2px;">
+          <label class="lbl">Pay Directly via UPI App (Instant Redirect)</label>
+          <div class="pay-app-grid">
+            <button type="button" class="pay-app-btn" onclick="launchUpiApp('PhonePe', 'phonepe')">
+              <span class="pay-logo-chip"><svg width="24" height="24"><use href="#logo-phonepe"/></svg></span>
+              <span>PhonePe</span>
+            </button>
+            <button type="button" class="pay-app-btn" onclick="launchUpiApp('Google Pay', 'gpay')">
+              <span class="pay-logo-chip"><svg width="24" height="24"><use href="#logo-gpay"/></svg></span>
+              <span>Google Pay</span>
+            </button>
+            <button type="button" class="pay-app-btn" onclick="launchUpiApp('Paytm', 'paytm')">
+              <span class="pay-logo-chip"><svg width="24" height="24"><use href="#logo-paytm"/></svg></span>
+              <span>Paytm</span>
+            </button>
+            <button type="button" class="pay-app-btn" onclick="launchUpiApp('BHIM UPI', 'bhim')">
+              <span class="pay-logo-chip"><svg width="24" height="24"><use href="#logo-bhim"/></svg></span>
+              <span>BHIM UPI</span>
+            </button>
+          </div>
+        </div>
+
+        <div style="border-top:1px dashed var(--border);padding-top:12px;margin-top:4px;">
+          <label class="lbl">Or Add Fund by QR Code</label>
+          <button type="button" class="btn btn-green" style="width:100%;" onclick="generateQrStep()">Add Fund by QR Code</button>
+        </div>
+      </div>
+
+      <div id="qr-wait-card" class="card" style="display:none;text-align:center;">
+        <div style="font-size:14px;font-weight:800;color:var(--primary);">Generating QR Code for Kit Kat...</div>
+      </div>
+
+      <div id="qr-ready-card" class="card" style="display:none;text-align:center;">
+        <div class="qr-timer-pill">Valid for: <span id="qr-countdown">10:00</span></div>
+        <div style="font-size:13px;font-weight:800;margin-bottom:2px;">Payee: Kit Kat</div>
+        <div style="font-size:11px;color:var(--muted);margin-bottom:10px;">UPI ID: {{ cfg.upi_id }} · Amount: ₹<span id="qr-display-amt">0</span></div>
+
+        <img id="qr-code-image" src="" alt="Payment QR" style="width:184px;height:184px;margin:0 auto 12px;display:block;border-radius:14px;border:1px solid var(--border);padding:8px;background:#fff;object-fit:contain;" />
+
+        <button type="button" class="btn btn-soft" style="width:100%;margin-bottom:14px;" onclick="generateQrStep()">Generate Another QR Code</button>
+
+        <label class="lbl" style="text-align:left;">Submit Your UTR Number After Payment</label>
+        <input class="inp" id="rec-utr-inp" placeholder="Enter 12-digit UTR / Reference ID" />
+        <button type="button" class="btn btn-green" style="width:100%;" onclick="submitPaymentUtr()">Submit</button>
+      </div>
+    </section>
+
+    <!-- WITHDRAWAL SECTION (EXACT 9-POINT LAYOUT WITHOUT 1, 2, 3 NUMBERS) -->
+    <section id="page-withdraw" class="page">
+      <div class="sub-topbar">
+        <button type="button" class="back-btn" onclick="goBackOrHome()"><svg width="18" height="18"><use href="#ico-back"/></svg></button>
+        <h2 style="font-size:19px;font-weight:800;">Withdrawal</h2>
+      </div>
+
+      <!-- 1. Available Balance Card -->
+      <div class="card" style="background:linear-gradient(135deg,var(--primary),var(--primary-dark));color:#fff;">
+        <div style="font-size:12px;opacity:0.9;">Available Income Balance</div>
+        <div id="wd-page-inc" style="font-size:28px;font-weight:800;margin:4px 0;">₹0</div>
+        <div style="font-size:12px;opacity:0.9;">Minimum Withdrawal: ₹{{ cfg.min_withdrawal }}</div>
+      </div>
+
+      <!-- 2. Initial Large "+ Add Payment Method" Card (shown when no payment method saved yet) -->
+      <div id="wd-initial-add-card" class="add-method-card" onclick="openAddPaymentPopup('upi')">
+        <span class="add-plus-big">+</span>
+        <span>Add Payment Method</span>
+      </div>
+
+      <!-- 5 & 6. Saved Payment Methods + Smaller "+ Add Another Payment Method" below them -->
+      <div id="wd-saved-methods-card" class="card" style="display:none;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <span style="font-size:13px;font-weight:800;">Saved Payment Methods</span>
+          <span style="font-size:11px;color:var(--primary);font-weight:800;" id="wd-selected-summary">Active</span>
+        </div>
+        <div id="saved-methods-list"></div>
+        <button type="button" class="add-more-mini-btn" onclick="openAddPaymentPopup('upi')">
+          <span class="mini-plus-circle">+</span>
+          <span>Add Payment Method</span>
+        </button>
+      </div>
+
+      <!-- 7 & 8. Amount Input Box + Quick-Select Amount Buttons -->
+      <div class="card">
+        <label class="lbl" for="wd-amt-inp">Withdrawal Amount (₹)</label>
+        <input class="inp" type="number" id="wd-amt-inp" min="{{ cfg.min_withdrawal }}" placeholder="Enter amount (Min ₹{{ cfg.min_withdrawal }})" />
+
+        <div class="grid-2" style="grid-template-columns:repeat(4, minmax(0, 1fr));gap:8px;margin-bottom:12px;">
+          <button type="button" class="btn btn-soft" style="padding:9px 4px;font-size:12px;" onclick="setWithdrawPreset(200)">₹200</button>
+          <button type="button" class="btn btn-soft" style="padding:9px 4px;font-size:12px;" onclick="setWithdrawPreset(400)">₹400</button>
+          <button type="button" class="btn btn-soft" style="padding:9px 4px;font-size:12px;" onclick="setWithdrawPreset(500)">₹500</button>
+          <button type="button" class="btn btn-soft" style="padding:9px 4px;font-size:12px;" onclick="setWithdrawPreset(1000)">₹1,000</button>
+        </div>
+
+        <button type="button" class="btn btn-red" style="width:100%;" onclick="confirmWithdraw()">Submit</button>
+      </div>
+
+      <!-- 9. Withdrawal Instructions at the Bottom -->
+      <div class="wd-instructions-card">
+        <h4>Withdrawal Instructions</h4>
+        <ul>
+          <li>Minimum withdrawal amount is <b>₹{{ cfg.min_withdrawal }}</b> per request.</li>
+          <li>Verify your UPI ID or Bank Account details carefully before submitting.</li>
+          <li>Withdrawals are processed directly to your selected payout method within 24 hours.</li>
+          <li>Ensure your Income Balance covers the requested withdrawal amount.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="page-bonus" class="page">
+      <div class="sub-topbar">
+        <button type="button" class="back-btn" onclick="goBackOrHome()"><svg width="18" height="18"><use href="#ico-back"/></svg></button>
+        <h2 style="font-size:19px;font-weight:800;">Daily Bonus</h2>
+      </div>
+      <div class="card" style="padding:0;overflow:hidden;">
+        <img src="{{ cfg.bonus_banner_url }}" onerror="this.src='{{ fallback }}'" style="width:100%;max-height:180px;object-fit:contain;background:var(--bg);display:block;" />
+        <div style="padding:15px;">
+          <div style="font-size:16px;font-weight:800;">Daily Reward: ₹{{ cfg.daily_bonus_amount }}</div>
+          <p style="font-size:12px;color:var(--muted);margin:4px 0 12px;">Claim your daily reward once every 24 hours.</p>
+          <button type="button" class="btn btn-green" style="width:100%;" onclick="doDailyClaim()">Claim Today Bonus</button>
+        </div>
+      </div>
+      <div class="card">
+        <h3 style="font-size:14px;font-weight:800;margin-bottom:6px;">Claim History</h3>
+        <div id="bonus-log-list"></div>
+      </div>
+    </section>
+
+    <section id="page-gift" class="page">
+      <div class="sub-topbar">
+        <button type="button" class="back-btn" onclick="goBackOrHome()"><svg width="18" height="18"><use href="#ico-back"/></svg></button>
+        <h2 style="font-size:19px;font-weight:800;">Gift Codes</h2>
+      </div>
+      <div class="card">
+        <label class="lbl">Enter Gift Code</label>
+        <input class="inp" id="gift-code-field" placeholder="Enter gift code" />
+        <button type="button" class="btn btn-red" style="width:100%;margin-bottom:10px;" onclick="doGiftClaim()">Submit</button>
+        <a class="btn btn-blue" style="width:100%;" href="{{ cfg.gift_channel_url }}" target="_blank" rel="noopener noreferrer">Join Gift Code Channel</a>
+      </div>
+      <div class="card">
+        <h3 style="font-size:14px;font-weight:800;margin-bottom:6px;">Redeemed History</h3>
+        <div id="gift-log-list"></div>
+      </div>
+    </section>
+
+    <section id="page-support" class="page">
+      <div class="sub-topbar">
+        <button type="button" class="back-btn" onclick="goBackOrHome()"><svg width="18" height="18"><use href="#ico-back"/></svg></button>
+        <h2 style="font-size:19px;font-weight:800;">Support</h2>
+      </div>
+      <div class="card">
+        <h3 style="font-size:16px;font-weight:800;margin-bottom:6px;">Need Assistance?</h3>
+        <p style="font-size:13px;color:var(--muted);margin-bottom:14px;">Connect directly with our official Telegram chat support for recharge, withdrawal, or account help.</p>
+        <a class="btn btn-blue" style="width:100%;" href="{{ cfg.telegram_support_url }}" target="_blank" rel="noopener noreferrer">Chat Support</a>
+      </div>
+    </section>
+
+    <!-- ENHANCED ANIMATED RECHARGE HISTORY -->
+    <section id="page-rec-history" class="page">
+      <div class="sub-topbar">
+        <button type="button" class="back-btn" onclick="goBackOrHome()"><svg width="18" height="18"><use href="#ico-back"/></svg></button>
+        <h2 style="font-size:19px;font-weight:800;">Recharge History</h2>
+      </div>
+      <div class="tx-summary-bar">
+        <div class="tx-stat-box">
+          <div style="font-size:11px;color:var(--muted);font-weight:700;">Total Approved</div>
+          <div id="rec-hist-total" style="font-size:19px;font-weight:800;color:var(--green);margin-top:2px;">₹0</div>
+        </div>
+        <div class="tx-stat-box">
+          <div style="font-size:11px;color:var(--muted);font-weight:700;">Total Requests</div>
+          <div id="rec-hist-count" style="font-size:19px;font-weight:800;color:var(--primary);margin-top:2px;">0</div>
+        </div>
+      </div>
+      <div id="rec-history-box"></div>
+    </section>
+
+    <!-- ENHANCED ANIMATED WITHDRAWAL HISTORY -->
+    <section id="page-wd-history" class="page">
+      <div class="sub-topbar">
+        <button type="button" class="back-btn" onclick="goBackOrHome()"><svg width="18" height="18"><use href="#ico-back"/></svg></button>
+        <h2 style="font-size:19px;font-weight:800;">Withdrawal History</h2>
+      </div>
+      <div class="tx-summary-bar">
+        <div class="tx-stat-box">
+          <div style="font-size:11px;color:var(--muted);font-weight:700;">Total Withdrawn</div>
+          <div id="wd-hist-total" style="font-size:19px;font-weight:800;color:var(--primary);margin-top:2px;">₹0</div>
+        </div>
+        <div class="tx-stat-box">
+          <div style="font-size:11px;color:var(--muted);font-weight:700;">Total Requests</div>
+          <div id="wd-hist-count" style="font-size:19px;font-weight:800;color:var(--blue);margin-top:2px;">0</div>
+        </div>
+      </div>
+      <div id="wd-history-box"></div>
+    </section>
+
+    <section id="page-settings" class="page">
+      <div class="sub-topbar">
+        <button type="button" class="back-btn" onclick="goBackOrHome()"><svg width="18" height="18"><use href="#ico-back"/></svg></button>
+        <h2 style="font-size:19px;font-weight:800;">Account Settings</h2>
+      </div>
+
+      <div class="card">
+        <h3 style="font-size:15px;font-weight:800;margin-bottom:10px;">Profile Details</h3>
+        <label class="lbl">Display Username</label>
+        <input class="inp" id="cfg-username" placeholder="Your display name" />
+        <button type="button" class="btn btn-red" style="width:100%;" onclick="saveUsernameOnly()">Submit</button>
+      </div>
+
+      <div class="card">
+        <h3 style="font-size:15px;font-weight:800;margin-bottom:4px;">Change Password</h3>
+        <p style="font-size:11px;color:var(--muted);margin-bottom:10px;">Enter your current old password first, then set your new password (min 8 chars + 1 number).</p>
+        <label class="lbl">Old Password</label>
+        <input class="inp" type="password" id="cfg-old-pass" placeholder="Enter current password" />
+        <label class="lbl">New Password</label>
+        <input class="inp" type="password" id="cfg-new-pass" placeholder="Enter new password" />
+        <button type="button" class="btn btn-blue" style="width:100%;" onclick="changePasswordFlow()">Submit</button>
+      </div>
+    </section>
+
+    <nav class="bottom-bar" aria-label="Primary Navigation">
+      <button type="button" class="b-tab active" id="tab-home" onclick="goTab('home', true)">
+        <span class="icon-pill"><svg width="19" height="19"><use href="#ico-home"/></svg></span>
+        <span>Home</span>
+      </button>
+      <button type="button" class="b-tab" id="tab-income" onclick="goTab('income', true)">
+        <span class="icon-pill"><svg width="19" height="19"><use href="#ico-income"/></svg></span>
+        <span>Income</span>
+      </button>
+      <div class="b-center-wrap">
+        <button type="button" class="b-center" onclick="goTab('task', true)">
+          <svg width="21" height="21"><use href="#ico-task"/></svg>
+          <span>Task</span>
+        </button>
+      </div>
+      <button type="button" class="b-tab" id="tab-refer" onclick="goTab('refer', true)">
+        <span class="icon-pill"><svg width="19" height="19"><use href="#ico-refer"/></svg></span>
+        <span>Refer</span>
+      </button>
+      <button type="button" class="b-tab" id="tab-profile" onclick="goTab('profile', true)">
+        <span class="icon-pill"><svg width="19" height="19"><use href="#ico-profile"/></svg></span>
+        <span>Profile</span>
+      </button>
     </nav>
+  </div>
 
-    <script>
-        const ALL_PRODUCTS = {{ products|tojson }};
-        const MIN_INVESTMENT = {{ min_investment }};
-        const UPI_ID = "{{ upi_id }}";
-        const UPI_NAME = "{{ upi_name }}";
-        let selectedProduct = null;
-        let selectedApp = "Google Pay";
+  <!-- ADD PAYMENT METHOD POPUP (ADD UPI & ADD BANK ACCOUNT WITH LOGOS) -->
+  <div class="popup-backdrop" id="add-pm-popup">
+    <div class="popup-card" style="text-align:left;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+        <h3 style="font-size:17px;font-weight:800;" id="pm-modal-title">Add Payment Method</h3>
+        <button type="button" onclick="closePopup('add-pm-popup')" style="background:none;border:none;font-size:20px;color:var(--muted);cursor:pointer;">&times;</button>
+      </div>
+      <p style="font-size:11.5px;color:var(--muted);">Choose how you want to receive withdrawals</p>
 
-        function showToast(msg) {
-            const t = document.getElementById('toast');
-            t.textContent = msg;
-            t.style.display = 'block';
-            setTimeout(() => { t.style.display = 'none'; }, 3500);
-        }
+      <input type="hidden" id="pm-edit-id" value="" />
+      <input type="hidden" id="pm-type" value="upi" />
 
-        function switchView(viewName) {
-            document.querySelectorAll('.view-section').forEach(el => el.classList.remove('active'));
-            const target = document.getElementById('view-' + viewName);
-            if (target) target.classList.add('active');
-
-            document.querySelectorAll('.nav-item').forEach(btn => btn.classList.remove('active'));
-            const navBtn = document.getElementById('nav-' + (viewName === 'task-detail' ? 'tasks' : viewName));
-            if (navBtn) navBtn.classList.add('active');
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-        }
-
-        // Banner Slider
-        let currentBanner = 0;
-        const slides = document.querySelectorAll('.banner-slide');
-        const dots = document.querySelectorAll('.banner-dot');
-        function goBanner(idx) {
-            if (!slides.length) return;
-            slides[currentBanner].classList.remove('active');
-            dots[currentBanner].classList.remove('active');
-            currentBanner = idx % slides.length;
-            slides[currentBanner].classList.add('active');
-            dots[currentBanner].classList.add('active');
-        }
-        if (slides.length > 1) {
-            setInterval(() => goBanner(currentBanner + 1), 4200);
-        }
-
-        // Task Detail Navigation
-        function openTaskDetail(task) {
-            document.getElementById('td-badge').textContent = 'Earn ₹' + Math.round(task.reward) + ' Reward';
-            document.getElementById('td-title').textContent = task.title;
-            document.getElementById('td-subtitle').textContent = task.subtitle;
-            document.getElementById('td-bot-link').href = task.bot_url;
-            switchView('task-detail');
-        }
-
-        // Product Popup (Invest Now & Random 2-Minute Popup)
-        function openProductModal(product, customHeading) {
-            selectedProduct = product;
-            const totalReturn = Math.round(product.daily_return * product.days);
-            document.getElementById('modal-promo-heading').textContent = customHeading || product.badge || 'Best Product of Today';
-            document.getElementById('modal-product-name').textContent = product.name;
-            document.getElementById('modal-product-img').src = product.image;
-            document.getElementById('modal-price').textContent = '₹' + Math.round(product.price);
-            document.getElementById('modal-daily').textContent = '₹' + Math.round(product.daily_return);
-            document.getElementById('modal-total').textContent = '₹' + totalReturn;
-            document.getElementById('product-modal').classList.add('open');
-        }
-
-        function closeProductModal() {
-            document.getElementById('product-modal').classList.remove('open');
-        }
-
-        // Show random product popup after staying 2 minutes (120,000 ms) on the website
-        setTimeout(() => {
-            if (ALL_PRODUCTS && ALL_PRODUCTS.length > 0 && !document.getElementById('product-modal').classList.contains('open')) {
-                const randProd = ALL_PRODUCTS[Math.floor(Math.random() * ALL_PRODUCTS.length)];
-                openProductModal(randProd, 'Best Product of Today • Special Spotlight');
-            }
-        }, 120000);
-
-        async function confirmInvestment() {
-            if (!selectedProduct) return;
-            const res = await fetch('/api/invest', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ product_id: selectedProduct.id })
-            });
-            const data = await res.json();
-            if (data.ok) {
-                document.getElementById('header-balance').textContent = '₹' + data.balance.toFixed(2);
-                closeProductModal();
-                showToast('Investment activated successfully!');
-                setTimeout(() => location.reload(), 900);
-            } else {
-                showToast(data.error || 'Insufficient balance. Please add funds.');
-                if (data.need_funds) {
-                    closeProductModal();
-                    switchView('wallet');
-                }
-            }
-        }
-
-        // Gift Code Redemption
-        async function redeemGiftCode() {
-            const code = document.getElementById('gift-code-input').value.trim();
-            if (!code) return showToast('Please enter a gift code.');
-            const res = await fetch('/api/redeem', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ code })
-            });
-            const data = await res.json();
-            if (data.ok) {
-                document.getElementById('header-balance').textContent = '₹' + data.balance.toFixed(2);
-                document.getElementById('gift-code-input').value = '';
-                showToast('Success! ₹' + data.amount + ' added to your wallet.');
-            } else {
-                showToast(data.error || 'Invalid or already used code.');
-            }
-        }
-
-        // Payment App Selection & QR Code Generation with Loading Animation
-        function selectUpiApp(el, appName) {
-            document.querySelectorAll('.upi-app-card').forEach(c => c.classList.remove('selected'));
-            el.classList.add('selected');
-            selectedApp = appName;
-        }
-
-        function generatePaymentQR() {
-            const amt = parseFloat(document.getElementById('deposit-amount').value);
-            if (isNaN(amt) || amt < MIN_INVESTMENT) {
-                return showToast('Minimum deposit amount is ₹' + MIN_INVESTMENT);
-            }
-            const stage = document.getElementById('qr-stage');
-            const loader = document.getElementById('qr-loader');
-            const result = document.getElementById('qr-result');
-
-            stage.style.display = 'block';
-            loader.style.display = 'flex';
-            result.style.display = 'none';
-
-            setTimeout(() => {
-                const upiUri = `upi://pay?pa=${encodeURIComponent(UPI_ID)}&pn=${encodeURIComponent(UPI_NAME)}&am=${amt.toFixed(2)}&cu=INR`;
-                const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(upiUri)}`;
-                document.getElementById('qr-image').src = qrUrl;
-                document.getElementById('qr-app-label').textContent = selectedApp;
-                document.getElementById('qr-amt-label').textContent = '₹' + amt.toFixed(0);
-                loader.style.display = 'none';
-                result.style.display = 'block';
-            }, 1300);
-        }
-
-        async function submitDepositUTR() {
-            const amt = parseFloat(document.getElementById('deposit-amount').value);
-            const utr = document.getElementById('utr-input').value.trim();
-            if (!utr) return showToast('Please enter your UTR / Transaction Reference number.');
-            const res = await fetch('/api/deposit', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ amount: amt, method: selectedApp, utr })
-            });
-            const data = await res.json();
-            if (data.ok) {
-                document.getElementById('utr-input').value = '';
-                showToast('Deposit submitted! Admin will verify shortly.');
-            } else {
-                showToast(data.error || 'Failed to submit deposit.');
-            }
-        }
-
-        async function submitWithdrawal() {
-            const amt = parseFloat(document.getElementById('withdraw-amount').value);
-            const upi = document.getElementById('withdraw-upi').value.trim();
-            if (isNaN(amt) || amt < 200) return showToast('Minimum withdrawal is ₹200.');
-            if (!upi) return showToast('Enter a valid UPI ID.');
-            const res = await fetch('/api/withdraw', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ amount: amt, upi })
-            });
-            const data = await res.json();
-            if (data.ok) {
-                document.getElementById('header-balance').textContent = '₹' + data.balance.toFixed(2);
-                showToast('Withdrawal request submitted!');
-            } else {
-                showToast(data.error || 'Unable to withdraw.');
-            }
-        }
-    </script>
-</body>
-</html>
-"""
-
-# ==============================================================================
-# ADMIN PANEL (EDIT TASK BOT LINKS, PRODUCTS, GIFT CODES, APPROVE DEPOSITS)
-# ==============================================================================
-ADMIN_LOGIN_TEMPLATE = """
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Admin Login — Kit Kat Rewards</title>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;700;800&display=swap" rel="stylesheet">
-    <style>
-        body { font-family: 'Plus Jakarta Sans', sans-serif; background:#090612; color:#fff; display:flex; align-items:center; justify-content:center; min-height:100vh; margin:0; }
-        .box { background:#140f24; border:1px solid rgba(255,255,255,0.12); padding:32px; border-radius:22px; width:100%; max-width:380px; }
-        input { width:100%; padding:13px; border-radius:12px; border:1px solid rgba(255,255,255,0.15); background:#0a0814; color:#fff; margin:14px 0; box-sizing:border-box; }
-        button { width:100%; padding:13px; border-radius:12px; border:none; background:#8b5cf6; color:#fff; font-weight:700; cursor:pointer; }
-    </style>
-</head>
-<body>
-    <form method="POST" class="box">
-        <h2 style="margin:0 0 6px;">Kit Kat Rewards Admin</h2>
-        <p style="color:#94a3b8; font-size:13px; margin:0 0 12px;">Enter admin password to manage tasks, links &amp; products</p>
-        {% if error %}<p style="color:#f87171; font-size:13px;">{{ error }}</p>{% endif %}
-        <input type="password" name="password" placeholder="Admin Password" required>
-        <button type="submit">Unlock Admin Panel</button>
-    </form>
-</body>
-</html>
-"""
-
-ADMIN_DASHBOARD_TEMPLATE = """
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Admin Panel — Kit Kat Rewards</title>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&family=Outfit:wght@700;800&display=swap" rel="stylesheet">
-    <style>
-        body { font-family:'Plus Jakarta Sans',sans-serif; background:#090612; color:#f8fafc; margin:0; padding:24px 16px 60px; }
-        .wrap { max-width:980px; margin:0 auto; }
-        .card { background:#140f24; border:1px solid rgba(255,255,255,0.1); border-radius:20px; padding:22px; margin-bottom:22px; }
-        h1, h2 { font-family:'Outfit',sans-serif; margin-top:0; }
-        .grid-2 { display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:14px; }
-        input { width:100%; padding:11px 13px; border-radius:11px; border:1px solid rgba(255,255,255,0.14); background:#0a0814; color:#fff; box-sizing:border-box; margin-top:5px; margin-bottom:10px; }
-        label { font-size:12px; color:#94a3b8; font-weight:700; }
-        .btn { padding:10px 18px; border-radius:11px; border:none; background:#8b5cf6; color:#fff; font-weight:700; cursor:pointer; }
-        .btn-green { background:#10b981; }
-        .btn-red { background:#ef4444; }
-        .msg { padding:12px 16px; border-radius:12px; background:rgba(16,185,129,0.16); border:1px solid rgba(16,185,129,0.4); color:#6ee7b7; margin-bottom:18px; }
-    </style>
-</head>
-<body>
-<div class="wrap">
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px;">
-        <h1>Kit Kat Rewards — Admin Control</h1>
-        <a href="/" class="btn" style="text-decoration:none;">View Website</a>
-    </div>
-
-    {% if msg %}<div class="msg">{{ msg }}</div>{% endif %}
-
-    <!-- 1. Manage Task Links & Rewards -->
-    <div class="card">
-        <h2>Task Telegram Bot Links &amp; Rewards</h2>
-        <p style="color:#94a3b8; font-size:13.5px; margin-top:0;">Set a separate Telegram bot link for each of the 5 tasks. Clicking "Complete Task" redirects users directly to the link below.</p>
-        {% for t in tasks %}
-        <form method="POST" action="/admin/update_task" style="padding:16px; border-radius:14px; background:#0d0919; border:1px solid rgba(255,255,255,0.08); margin-bottom:14px;">
-            <input type="hidden" name="task_id" value="{{ t['id'] }}">
-            <div class="grid-2">
-                <div>
-                    <label>Task #{{ t['id'] }} Name</label>
-                    <input type="text" name="title" value="{{ t['title'] }}" required>
-                </div>
-                <div>
-                    <label>Reward Amount (₹)</label>
-                    <input type="number" step="1" name="reward" value="{{ t['reward']|int }}" required>
-                </div>
-            </div>
-            <label>Task Description</label>
-            <input type="text" name="subtitle" value="{{ t['subtitle'] }}" required>
-            <label>Telegram Bot Redirect URL</label>
-            <input type="url" name="bot_url" value="{{ t['bot_url'] }}" placeholder="https://t.me/YourBot?start=..." required>
-            <button type="submit" class="btn">Save Task #{{ t['id'] }}</button>
-        </form>
-        {% endfor %}
-    </div>
-
-    <!-- 2. Manage Product Names & Pricing (When User Sends Product Names Later) -->
-    <div class="card">
-        <h2>Products (Update Names, Prices &amp; Returns)</h2>
-        <p style="color:#94a3b8; font-size:13.5px; margin-top:0;">Minimum investment enforced across the site: ₹{{ min_investment }}.</p>
-        {% for p in products %}
-        <form method="POST" action="/admin/update_product" style="padding:16px; border-radius:14px; background:#0d0919; border:1px solid rgba(255,255,255,0.08); margin-bottom:14px;">
-            <input type="hidden" name="product_id" value="{{ p['id'] }}">
-            <div class="grid-2">
-                <div>
-                    <label>Product Name</label>
-                    <input type="text" name="name" value="{{ p['name'] }}" required>
-                </div>
-                <div>
-                    <label>Image URL</label>
-                    <input type="url" name="image" value="{{ p['image'] }}" required>
-                </div>
-                <div>
-                    <label>Investment Price (₹ — Min ₹220)</label>
-                    <input type="number" min="220" name="price" value="{{ p['price']|int }}" required>
-                </div>
-                <div>
-                    <label>Daily Return (₹)</label>
-                    <input type="number" name="daily_return" value="{{ p['daily_return']|int }}" required>
-                </div>
-                <div>
-                    <label>Duration (Days)</label>
-                    <input type="number" name="days" value="{{ p['days'] }}" required>
-                </div>
-                <div>
-                    <label>Popup / Card Badge</label>
-                    <input type="text" name="badge" value="{{ p['badge'] }}">
-                </div>
-            </div>
-            <button type="submit" class="btn">Update Product #{{ p['id'] }}</button>
-        </form>
-        {% endfor %}
-    </div>
-
-    <!-- 3. Create Gift Codes (Provided by Telegram Bot) -->
-    <div class="card">
-        <h2>Create Gift Code</h2>
-        <form method="POST" action="/admin/create_code" class="grid-2">
-            <div>
-                <label>Gift Code</label>
-                <input type="text" name="code" placeholder="e.g. TASK45WIN" required>
-            </div>
-            <div>
-                <label>Reward Amount (₹)</label>
-                <input type="number" name="amount" placeholder="45" required>
-            </div>
-            <div style="display:flex; align-items:flex-end; padding-bottom:10px;">
-                <button type="submit" class="btn btn-green">Add Gift Code</button>
-            </div>
-        </form>
-    </div>
-
-    <!-- 4. Payment Settings & Pending Transactions -->
-    <div class="card">
-        <h2>UPI Payment Settings</h2>
-        <form method="POST" action="/admin/update_settings" class="grid-2">
-            <div>
-                <label>UPI ID</label>
-                <input type="text" name="upi_id" value="{{ upi_id }}" required>
-            </div>
-            <div>
-                <label>Minimum Investment (₹)</label>
-                <input type="number" name="min_investment" value="{{ min_investment }}" required>
-            </div>
-            <div style="display:flex; align-items:flex-end; padding-bottom:10px;">
-                <button type="submit" class="btn">Save Settings</button>
-            </div>
-        </form>
-    </div>
-
-    <div class="card">
-        <h2>Pending Deposits &amp; Withdrawals</h2>
-        {% for tx in transactions %}
-        <div style="padding:12px; border-radius:12px; background:#0d0919; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-            <div>
-                <strong>{{ tx['type'] }}</strong> • ₹{{ tx['amount']|int }} • User #{{ tx['user_id'] }} • {{ tx['method'] }} ({{ tx['utr_or_details'] }}) — <em>{{ tx['status'] }}</em>
-            </div>
-            {% if tx['status'] == 'Pending' %}
-            <form method="POST" action="/admin/tx_action" style="display:flex; gap:8px;">
-                <input type="hidden" name="tx_id" value="{{ tx['id'] }}">
-                <button name="decision" value="Approved" class="btn btn-green">Approve</button>
-                <button name="decision" value="Rejected" class="btn btn-red">Reject</button>
-            </form>
-            {% endif %}
+      <div class="pm-choice-grid">
+        <div class="pm-choice-card active" id="pm-choice-upi" onclick="selectPopupMethodType('upi')">
+          <svg width="38" height="38" style="display:block;margin:0 auto 6px;"><use href="#logo-upi-official"/></svg>
+          <div style="font-size:12.5px;font-weight:800;">Add UPI</div>
         </div>
-        {% endfor %}
+        <div class="pm-choice-card" id="pm-choice-bank" onclick="selectPopupMethodType('bank')">
+          <svg width="38" height="38" style="display:block;margin:0 auto 6px;"><use href="#logo-bank-official"/></svg>
+          <div style="font-size:12.5px;font-weight:800;">Add Bank Account</div>
+        </div>
+      </div>
+
+      <div id="pm-upi-box">
+        <label class="lbl" for="pm-upi-id">UPI ID</label>
+        <input class="inp" id="pm-upi-id" placeholder="yourname@upi" />
+        <label class="lbl" for="pm-upi-name">Account Holder Name</label>
+        <input class="inp" id="pm-upi-name" placeholder="Full name as on UPI" />
+      </div>
+
+      <div id="pm-bank-box" style="display:none;">
+        <label class="lbl" for="pm-bank-name">Account Holder Name</label>
+        <input class="inp" id="pm-bank-name" placeholder="Account holder name" />
+        <label class="lbl" for="pm-bank-acc">Account Number</label>
+        <input class="inp" id="pm-bank-acc" placeholder="Bank account number" />
+        <label class="lbl" for="pm-bank-ifsc">IFSC Code</label>
+        <input class="inp" id="pm-bank-ifsc" placeholder="e.g. HDFC0001234" />
+      </div>
+
+      <div class="grid-2" style="margin-bottom:0;">
+        <button type="button" class="btn btn-red" onclick="savePaymentMethodForm()">Submit</button>
+        <button type="button" class="btn btn-soft" onclick="closePopup('add-pm-popup')">Cancel</button>
+      </div>
     </div>
-</div>
+  </div>
+
+  <div class="popup-backdrop" id="welcome-popup">
+    <div class="popup-card">
+      <img src="{{ cfg.logo_url }}" onerror="this.src='{{ fallback }}'" class="auth-logo" alt="Logo" />
+      <div style="font-size:12px;color:var(--muted);font-weight:600;">Welcome to</div>
+      <div style="font-size:22px;font-weight:800;color:var(--primary);margin-top:2px;">{{ cfg.site_name }}</div>
+      <div style="background:var(--primary-soft);border:1px solid var(--border);border-radius:16px;padding:13px;margin:14px 0 18px;text-align:left;font-size:13px;line-height:1.75;">
+        <div>• Minimum Deposit Amount: <b>₹{{ cfg.min_deposit }}</b></div>
+        <div>• Minimum Withdrawal Amount: <b>₹{{ cfg.min_withdrawal }}</b></div>
+      </div>
+      <button type="button" class="btn btn-red" style="width:100%;" onclick="dismissWelcome()">Continue</button>
+    </div>
+  </div>
+
+  <div class="popup-backdrop" id="admin-auth-popup">
+    <div class="popup-card" style="text-align:left;">
+      <h3 style="font-size:18px;font-weight:800;margin-bottom:10px;">Admin Sign In</h3>
+      <label class="lbl">Admin ID</label>
+      <input class="inp" id="adm-login-id" placeholder="Enter Admin ID" />
+      <label class="lbl">Password</label>
+      <input class="inp" type="password" id="adm-login-pw" placeholder="Enter Admin Password" />
+      <div class="grid-2">
+        <button type="button" class="btn btn-red" onclick="submitAdminLogin()">Login</button>
+        <button type="button" class="btn btn-soft" onclick="closePopup('admin-auth-popup')">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ADMIN PANEL WITH ALL 8 REQUESTED THEMES -->
+  <div class="admin-wrap" id="admin-panel">
+    <div class="card" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+      <h2 style="font-size:20px;font-weight:800;color:var(--primary);">Admin Panel — Live Control</h2>
+      <button type="button" class="btn btn-soft" onclick="closeAdminPanel()">Back to App</button>
+    </div>
+
+    <div class="admin-grid">
+      <div class="card">
+        <h3 style="font-size:15px;font-weight:800;margin-bottom:10px;">Theme, Site &amp; Payment Settings</h3>
+        <label class="lbl">Website Name</label>
+        <input class="inp" id="ad-site-name" value="{{ cfg.site_name }}" />
+        <label class="lbl">Logo Image URL</label>
+        <input class="inp" id="ad-logo-url" value="{{ cfg.logo_url }}" />
+        <label class="lbl">Color Theme</label>
+        <select class="sel" id="ad-theme-key">
+          {% for k, v in themes.items() %}
+          <option value="{{ k }}" {% if cfg.theme_key == k %}selected{% endif %}>{{ v.label }}</option>
+          {% endfor %}
+        </select>
+        <label class="lbl">UPI ID &amp; Payee Name</label>
+        <div class="grid-2">
+          <input class="inp" id="ad-upi-id" value="{{ cfg.upi_id }}" />
+          <input class="inp" id="ad-upi-name" value="Kit Kat" />
+        </div>
+        <label class="lbl">Min Deposit &amp; Min Withdrawal</label>
+        <div class="grid-2">
+          <input class="inp" type="number" id="ad-min-dep" value="{{ cfg.min_deposit }}" />
+          <input class="inp" type="number" id="ad-min-wd" value="{{ cfg.min_withdrawal }}" />
+        </div>
+        <label class="lbl">Telegram Support &amp; Gift Channel URLs</label>
+        <input class="inp" id="ad-tg-sup" value="{{ cfg.telegram_support_url }}" />
+        <input class="inp" id="ad-tg-gift" value="{{ cfg.gift_channel_url }}" />
+        <button type="button" class="btn btn-red" style="width:100%;" onclick="adminSaveAll()">Submit</button>
+      </div>
+
+      <div class="card">
+        <h3 style="font-size:15px;font-weight:800;margin-bottom:10px;">Add Plan, Task &amp; Gift Code</h3>
+        <input class="inp" id="ad-p-title" placeholder="Plan Name" />
+        <input class="inp" id="ad-p-desc" placeholder="Short Plan Description" />
+        <input class="inp" id="ad-p-img" value="{{ img.normal_plan_1 }}" placeholder="Plan Image URL" />
+        <select class="sel" id="ad-p-cat"><option value="normal">Normal Product</option><option value="vip">VIP Product</option></select>
+        <div class="grid-2">
+          <input class="inp" type="number" id="ad-p-price" value="500" placeholder="Price" />
+          <input class="inp" type="number" id="ad-p-daily" value="200" placeholder="Per day income" />
+          <input class="inp" type="number" id="ad-p-total" value="600" placeholder="Total" />
+          <input class="inp" type="number" id="ad-p-days" value="3" placeholder="End day" />
+        </div>
+        <button type="button" class="btn btn-green" style="width:100%;margin-bottom:14px;" onclick="adminCreatePlan()">Submit</button>
+
+        <div class="grid-2">
+          <input class="inp" id="ad-g-code" placeholder="Gift Code" />
+          <input class="inp" type="number" id="ad-g-amt" value="50" placeholder="Amount ₹" />
+        </div>
+        <button type="button" class="btn btn-blue" style="width:100%;margin-bottom:14px;" onclick="adminCreateGift()">Submit</button>
+
+        <input class="inp" id="ad-t-title" placeholder="New Task Title" />
+        <div class="grid-2">
+          <input class="inp" id="ad-t-link" value="https://youtube.com" placeholder="Task URL" />
+          <input class="inp" type="number" id="ad-t-rew" value="25" placeholder="Reward ₹" />
+        </div>
+        <button type="button" class="btn btn-red" style="width:100%;" onclick="adminCreateTask()">Submit</button>
+      </div>
+    </div>
+
+    <div class="admin-grid">
+      <div class="card">
+        <h3 style="font-size:14px;font-weight:800;margin-bottom:8px;">Pending &amp; Recent Recharges</h3>
+        <div class="table-wrap" id="ad-rec-rows"></div>
+      </div>
+      <div class="card">
+        <h3 style="font-size:14px;font-weight:800;margin-bottom:8px;">Withdrawal Requests</h3>
+        <div class="table-wrap" id="ad-wd-rows"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3 style="font-size:14px;font-weight:800;margin-bottom:8px;">Registered Users</h3>
+      <div class="table-wrap" id="ad-user-rows"></div>
+    </div>
+  </div>
+
+  <script>
+    const APP = {
+      user: {{ user | tojson | safe }},
+      banners: {{ banners | tojson | safe }},
+      plans: {{ plans | tojson | safe }},
+      tasks: {{ tasks | tojson | safe }},
+      upiId: {{ cfg.upi_id | tojson | safe }},
+      upiName: "Kit Kat",
+      minDep: {{ cfg.min_deposit }},
+      minWd: {{ cfg.min_withdrawal }},
+      milestoneTarget: {{ cfg.referral_milestone_count }},
+      authMode: "register",
+      planCat: "normal",
+      slideIdx: 0,
+      qrTimerInterval: null,
+      qrSecondsLeft: 600,
+      currentView: "page-home",
+      submitting: false
+    };
+
+    function showGreenToast(msg) {
+      const el = document.getElementById("toast-green");
+      document.getElementById("toast-green-msg").textContent = msg;
+      el.classList.add("show");
+      setTimeout(() => el.classList.remove("show"), 3200);
+    }
+
+    function showRedToast(msg) {
+      const el = document.getElementById("toast-red");
+      document.getElementById("toast-red-msg").textContent = msg;
+      el.classList.add("show");
+      setTimeout(() => el.classList.remove("show"), 3200);
+    }
+
+    async function runWithActionPopup(asyncAction, loadingTitle, successText) {
+      if (APP.submitting) return null;
+      APP.submitting = true;
+      const backdrop = document.getElementById("submit-popup");
+      const spinBox = document.getElementById("submit-spinner-box");
+      const doneBox = document.getElementById("submit-done-box");
+      document.getElementById("submit-loading-title").textContent = loadingTitle || "Submitting...";
+      spinBox.style.display = "block";
+      doneBox.style.display = "none";
+      backdrop.classList.add("open");
+
+      try {
+        const result = await asyncAction();
+        if (!result || !result.ok) {
+          backdrop.classList.remove("open");
+          showRedToast((result && result.error) || "Action failed.");
+          return null;
+        }
+        spinBox.style.display = "none";
+        document.getElementById("submit-done-msg").textContent = successText || "Completed!";
+        doneBox.style.display = "block";
+        await new Promise((r) => setTimeout(r, 700));
+        backdrop.classList.remove("open");
+        return result;
+      } catch (err) {
+        backdrop.classList.remove("open");
+        showRedToast("Network error. Please try again.");
+        return null;
+      } finally {
+        APP.submitting = false;
+      }
+    }
+
+    function applyViewDom(viewId) {
+      const target = document.getElementById(viewId);
+      if (!target) return;
+      APP.currentView = viewId;
+      document.querySelectorAll(".page").forEach((p) => p.classList.remove("active"));
+      target.classList.add("active");
+
+      const baseTab = viewId.replace(/^page-/, "");
+      document.querySelectorAll(".b-tab").forEach((b) => b.classList.remove("active"));
+      const navBtn = document.getElementById("tab-" + baseTab);
+      if (navBtn) navBtn.classList.add("active");
+    }
+
+    function pushViewState(viewId) {
+      try {
+        history.pushState({ viewId }, "", "#" + viewId);
+      } catch (_) {}
+    }
+
+    window.addEventListener("popstate", (e) => {
+      if (!APP.user) return;
+      const vid = (e.state && e.state.viewId) || "page-home";
+      applyViewDom(vid);
+    });
+
+    function goBackOrHome() {
+      if (window.history.length > 1) {
+        history.back();
+      } else {
+        applyViewDom("page-home");
+      }
+    }
+
+    /* Prevent Pinch-to-Zoom & Ctrl+Wheel Zoom without blocking vertical scrolling */
+    document.addEventListener("gesturestart", (e) => e.preventDefault(), { passive: false });
+    document.addEventListener("gesturechange", (e) => e.preventDefault(), { passive: false });
+    document.addEventListener("gestureend", (e) => e.preventDefault(), { passive: false });
+    document.addEventListener("wheel", (e) => {
+      if (e.ctrlKey) e.preventDefault();
+    }, { passive: false });
+
+    /* Custom In-App Swipe-Down Pull-to-Refresh & Button Refresh */
+    let ptrStartY = 0;
+    let ptrCurrentPull = 0;
+    let ptrPulling = false;
+    let ptrRefreshing = false;
+
+    function getScrollTop() {
+      return window.pageYOffset || document.documentElement.scrollTop || document.body.scrollTop || 0;
+    }
+
+    async function triggerCustomRefresh() {
+      if (ptrRefreshing) return;
+      ptrRefreshing = true;
+      const ptrEl = document.getElementById("ptr-indicator");
+      const ptrTxt = document.getElementById("ptr-text");
+      const topBtn = document.getElementById("top-refresh-btn");
+      if (topBtn) topBtn.classList.add("spinning");
+      ptrTxt.textContent = "Refreshing...";
+      ptrEl.classList.add("visible");
+      ptrEl.style.transform = "translate3d(-50%, 16px, 0)";
+
+      try {
+        if (!APP.user) {
+          await new Promise((r) => setTimeout(r, 450));
+          showGreenToast("Refreshed!");
+        } else {
+          const res = await fetch("/api/state", { cache: "no-store" });
+          const d = await res.json();
+          if (d && d.ok) {
+            APP.user = d.user;
+            if (d.plans) APP.plans = d.plans;
+            if (d.tasks) APP.tasks = d.tasks;
+            renderPlans();
+            syncUI();
+            showGreenToast("Updated!");
+          }
+        }
+      } catch (_) {
+        showRedToast("Could not refresh.");
+      } finally {
+        setTimeout(() => {
+          ptrEl.style.transform = "translate3d(-50%, -70px, 0)";
+          ptrEl.classList.remove("visible");
+          if (topBtn) topBtn.classList.remove("spinning");
+          ptrRefreshing = false;
+          ptrCurrentPull = 0;
+        }, 420);
+      }
+    }
+
+    document.addEventListener("touchstart", (e) => {
+      if (e.touches && e.touches.length === 1 && getScrollTop() <= 1 && !ptrRefreshing) {
+        ptrStartY = e.touches[0].clientY;
+        ptrCurrentPull = 0;
+        ptrPulling = true;
+      } else {
+        ptrPulling = false;
+      }
+    }, { passive: true });
+
+    document.addEventListener("touchmove", (e) => {
+      if (e.touches && e.touches.length > 1) {
+        e.preventDefault();
+        ptrPulling = false;
+        return;
+      }
+      if (!ptrPulling || ptrRefreshing) return;
+      const dy = e.touches[0].clientY - ptrStartY;
+      if (dy > 14 && getScrollTop() <= 1) {
+        ptrCurrentPull = Math.min(dy * 0.48, 76);
+        const ptrEl = document.getElementById("ptr-indicator");
+        const ptrTxt = document.getElementById("ptr-text");
+        ptrEl.classList.add("visible");
+        ptrEl.style.transform = `translate3d(-50%, ${ptrCurrentPull - 48}px, 0)`;
+        ptrTxt.textContent = ptrCurrentPull >= 54 ? "Release to refresh" : "Swipe down to refresh";
+      } else if (dy < 0) {
+        ptrPulling = false;
+      }
+    }, { passive: false });
+
+    document.addEventListener("touchend", () => {
+      if (!ptrPulling || ptrRefreshing) return;
+      ptrPulling = false;
+      const ptrEl = document.getElementById("ptr-indicator");
+      if (ptrCurrentPull >= 54) {
+        triggerCustomRefresh();
+      } else {
+        ptrEl.style.transform = "translate3d(-50%, -70px, 0)";
+        ptrEl.classList.remove("visible");
+      }
+      ptrCurrentPull = 0;
+    }, { passive: true });
+
+    function init() {
+      renderSlider();
+      renderPlans();
+      renderTasks();
+      setInterval(() => {
+        if (APP.banners.length > 1) {
+          APP.slideIdx = (APP.slideIdx + 1) % APP.banners.length;
+          renderSlider();
+        }
+      }, 3600);
+      setInterval(() => {
+        const c = document.getElementById("inc-clock");
+        if (c) c.textContent = new Date().toTimeString().slice(0, 8);
+      }, 1000);
+      if (APP.user) {
+        openMainShell(true);
+      }
+    }
+
+    function setAuthMode(mode) {
+      APP.authMode = mode;
+      const isReg = mode === "register";
+      document.getElementById("tab-reg-mode").classList.toggle("active", isReg);
+      document.getElementById("tab-log-mode").classList.toggle("active", !isReg);
+      document.getElementById("a-reg-fields").style.display = isReg ? "block" : "none";
+      document.getElementById("a-submit").textContent = isReg ? "Register" : "Login";
+    }
+
+    document.getElementById("auth-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const err = document.getElementById("auth-err");
+      err.style.display = "none";
+      const isReg = APP.authMode === "register";
+      const url = isReg ? "/api/register" : "/api/login";
+      const loadingLabel = isReg ? "Registering..." : "Logging in...";
+      const doneLabel = isReg ? "Registered!" : "Logged in!";
+
+      const data = await runWithActionPopup(async () => {
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            mobile: document.getElementById("a-mobile").value,
+            password: document.getElementById("a-pass").value,
+            confirm_password: document.getElementById("a-cpass").value,
+            referral_code: document.getElementById("a-ref").value,
+            remember: document.getElementById("a-rem").checked
+          })
+        });
+        return await res.json();
+      }, loadingLabel, doneLabel);
+
+      if (!data || !data.ok) {
+        if (data && data.error) {
+          err.textContent = data.error;
+          err.style.display = "block";
+        }
+        return;
+      }
+      APP.user = data.user;
+      openMainShell(true);
+    });
+
+    function openMainShell(showWelcome) {
+      document.getElementById("auth-screen").style.display = "none";
+      document.getElementById("admin-panel").classList.remove("open");
+      document.getElementById("main-shell").style.display = "block";
+      try { history.replaceState({ viewId: "page-home" }, "", "#page-home"); } catch (_) {}
+      applyViewDom("page-home");
+      syncUI();
+      if (showWelcome) {
+        document.getElementById("welcome-popup").classList.add("open");
+      }
+    }
+
+    function dismissWelcome() {
+      document.getElementById("welcome-popup").classList.remove("open");
+    }
+
+    function goTab(tabName, push = false) {
+      const vid = "page-" + tabName;
+      if (push && APP.currentView !== vid) pushViewState(vid);
+      applyViewDom(vid);
+    }
+
+    function openSubpage(pageId, push = false) {
+      if (pageId === "page-recharge") {
+        setRechargeAmount(APP.minDep);
+        document.getElementById("qr-wait-card").style.display = "none";
+        document.getElementById("qr-ready-card").style.display = "none";
+      }
+      if (push && APP.currentView !== pageId) pushViewState(pageId);
+      applyViewDom(pageId);
+    }
+
+    function renderSlider() {
+      if (!APP.banners.length) return;
+      const b = APP.banners[APP.slideIdx % APP.banners.length];
+      document.getElementById("hero-slider").innerHTML = `
+        <img src="${b.image_url}" onerror="this.src='{{ fallback }}'" alt="${b.title}" />
+        <div class="slider-dots">
+          ${APP.banners.map((_, i) => `<span class="s-dot ${i === APP.slideIdx ? 'active' : ''}" onclick="APP.slideIdx=${i};renderSlider()"></span>`).join("")}
+        </div>
+      `;
+    }
+
+    function selectPlanCat(cat) {
+      APP.planCat = cat;
+      document.getElementById("seg-normal").classList.toggle("active", cat === "normal");
+      document.getElementById("seg-vip").classList.toggle("active", cat === "vip");
+      renderPlans();
+    }
+
+    function renderPlans() {
+      const items = APP.plans.filter((p) => p.category === APP.planCat);
+      document.getElementById("plans-list").innerHTML = items.map((p, i) => `
+        <div class="plan-item" style="animation: slideUpItem 0.25s ease-out ${Math.min(i * 0.04, 0.24)}s both;">
+          <div style="font-size:15px;font-weight:800;margin-bottom:3px;">${p.title}</div>
+          <div style="font-size:11.5px;color:var(--muted);margin-bottom:9px;">${p.description || ""}</div>
+          <div class="plan-grid">
+            <div class="plan-thumb">
+              <img src="${p.image_url}" onerror="this.src='{{ fallback }}'" alt="${p.title}" />
+              <span class="plan-limit">${p.badge_limit}</span>
+            </div>
+            <div>
+              <div class="metric-row"><span>Price</span><span>₹${p.price}</span></div>
+              <div class="metric-row"><span>Per day rate</span><span>₹${p.daily_income}</span></div>
+              <div class="metric-row"><span>Cycle total</span><span>₹${p.total_income}</span></div>
+              <div class="metric-row"><span>Duration</span><span style="color:var(--text);">${p.end_days} day</span></div>
+            </div>
+          </div>
+          <button type="button" class="btn btn-red" style="width:100%;margin-top:11px;" onclick="buyPlan(${p.id}, ${p.price})">Purchase</button>
+        </div>
+      `).join("");
+    }
+
+    async function buyPlan(id, price) {
+      const availableFund = Number(APP.user?.available_fund || 0);
+      if (availableFund < Number(price)) {
+        showRedToast("Insufficient Balance");
+        return;
+      }
+
+      const data = await runWithActionPopup(async () => {
+        const res = await fetch("/api/buy-plan/" + id, { method: "POST" });
+        return await res.json();
+      }, "Processing Purchase...", "Purchase Successful!");
+
+      if (data && data.ok) {
+        APP.user = data.user;
+        syncUI();
+        showGreenToast("Plan added to your holdings!");
+      }
+    }
+
+    function renderTasks() {
+      const doneIds = APP.user?.completed_task_ids || [];
+      document.getElementById("tasks-list").innerHTML = APP.tasks.map((t) => {
+        const done = doneIds.includes(t.id);
+        return `
+          <div class="card">
+            <div style="display:flex;gap:11px;align-items:center;margin-bottom:12px;">
+              <img src="${t.image_url}" onerror="this.src='{{ fallback }}'" style="width:56px;height:56px;border-radius:14px;object-fit:contain;background:var(--bg);flex-shrink:0;" />
+              <div style="flex:1;min-width:0;">
+                <div style="font-size:14px;font-weight:800;">${t.title}</div>
+                <div style="font-size:12px;color:var(--muted);margin-top:2px;">${t.description}</div>
+                <div style="font-size:12px;font-weight:800;color:var(--green);margin-top:4px;">Reward: +₹${t.reward_amount}</div>
+              </div>
+            </div>
+            <button type="button" class="btn ${done ? 'btn-soft' : 'btn-green'}" style="width:100%;" onclick="completeTaskUrl(${t.id}, '${t.action_link.replace(/'/g, "\\'")}')">
+              Submit
+            </button>
+          </div>
+        `;
+      }).join("");
+    }
+
+    async function completeTaskUrl(tid, url) {
+      if (url) window.open(url, "_blank", "noopener,noreferrer");
+      const data = await runWithActionPopup(async () => {
+        const res = await fetch("/api/task-complete/" + tid, { method: "POST" });
+        return await res.json();
+      }, "Submitting...", "Task completed!");
+
+      if (data && data.ok) {
+        APP.user = data.user;
+        syncUI();
+        showGreenToast(`₹${data.reward_amount} claimed!`);
+      }
+    }
+
+    function setRechargeAmount(amt) {
+      document.getElementById("rec-amt-inp").value = amt;
+    }
+
+    function setWithdrawPreset(amt) {
+      const el = document.getElementById("wd-amt-inp");
+      if (el) {
+        el.value = amt;
+        el.focus();
+      }
+    }
+
+    function launchUpiApp(appName, schemeKey) {
+      const amt = Number(document.getElementById("rec-amt-inp").value);
+      if (amt < APP.minDep) {
+        showRedToast("Minimum deposit amount is ₹" + APP.minDep);
+        return;
+      }
+      const query = `pa=${encodeURIComponent(APP.upiId)}&pn=${encodeURIComponent(APP.upiName)}&am=${amt}&cu=INR`;
+      const schemes = {
+        phonepe: `phonepe://pay?${query}`,
+        gpay: `tez://upi/pay?${query}`,
+        paytm: `paytmmp://pay?${query}`,
+        bhim: `bhim://pay?${query}`,
+      };
+      const started = Date.now();
+      window.location.href = schemes[schemeKey] || `upi://pay?${query}`;
+      setTimeout(() => {
+        if (!document.hidden && Date.now() - started < 2200) {
+          showRedToast(`${appName} app not found — try another method.`);
+        }
+      }, 1300);
+    }
+
+    function startQrCountdown() {
+      if (APP.qrTimerInterval) clearInterval(APP.qrTimerInterval);
+      APP.qrSecondsLeft = 600;
+      updateQrCountdownText();
+      APP.qrTimerInterval = setInterval(() => {
+        APP.qrSecondsLeft -= 1;
+        if (APP.qrSecondsLeft <= 0) {
+          clearInterval(APP.qrTimerInterval);
+          APP.qrSecondsLeft = 0;
+        }
+        updateQrCountdownText();
+      }, 1000);
+    }
+
+    function updateQrCountdownText() {
+      const mins = String(Math.floor(APP.qrSecondsLeft / 60)).padStart(2, "0");
+      const secs = String(APP.qrSecondsLeft % 60).padStart(2, "0");
+      const el = document.getElementById("qr-countdown");
+      if (el) el.textContent = `${mins}:${secs}`;
+    }
+
+    function generateQrStep() {
+      const amt = Number(document.getElementById("rec-amt-inp").value);
+      if (amt < APP.minDep) {
+        showRedToast("Minimum deposit amount is ₹" + APP.minDep);
+        return;
+      }
+      document.getElementById("qr-ready-card").style.display = "none";
+      document.getElementById("qr-wait-card").style.display = "block";
+      setTimeout(() => {
+        const nonce = Math.floor(1000 + Math.random() * 9000);
+        const upiPayload = encodeURIComponent(`upi://pay?pa=${APP.upiId}&pn=${APP.upiName}&am=${amt}&cu=INR&tn=KitKat${nonce}`);
+        document.getElementById("qr-display-amt").textContent = amt;
+        document.getElementById("qr-code-image").src = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${upiPayload}`;
+        document.getElementById("qr-wait-card").style.display = "none";
+        document.getElementById("qr-ready-card").style.display = "block";
+        startQrCountdown();
+      }, 600);
+    }
+
+    async function submitPaymentUtr() {
+      const amt = Number(document.getElementById("rec-amt-inp").value);
+      const utr = document.getElementById("rec-utr-inp").value.trim();
+
+      const data = await runWithActionPopup(async () => {
+        const res = await fetch("/api/recharge-utr", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ amount: amt, utr })
+        });
+        return await res.json();
+      }, "Submitting...", "Recharge Submitted!");
+
+      if (data && data.ok) {
+        APP.user = data.user;
+        document.getElementById("rec-utr-inp").value = "";
+        syncUI();
+        showGreenToast("Recharge submitted as Pending for admin review.");
+        goTab("home", true);
+      }
+    }
+
+    /* WITHDRAWAL POPUP & PAYMENT METHOD HANDLERS */
+    function openAddPaymentPopup(defaultType = "upi") {
+      document.getElementById("pm-edit-id").value = "";
+      document.getElementById("pm-modal-title").textContent = "Add Payment Method";
+      document.getElementById("pm-upi-id").value = "";
+      document.getElementById("pm-upi-name").value = "";
+      document.getElementById("pm-bank-name").value = "";
+      document.getElementById("pm-bank-acc").value = "";
+      document.getElementById("pm-bank-ifsc").value = "";
+      selectPopupMethodType(defaultType);
+      document.getElementById("add-pm-popup").classList.add("open");
+    }
+
+    function selectPopupMethodType(mtype) {
+      document.getElementById("pm-type").value = mtype;
+      document.getElementById("pm-choice-upi").classList.toggle("active", mtype === "upi");
+      document.getElementById("pm-choice-bank").classList.toggle("active", mtype === "bank");
+      document.getElementById("pm-upi-box").style.display = mtype === "upi" ? "block" : "none";
+      document.getElementById("pm-bank-box").style.display = mtype === "bank" ? "block" : "none";
+    }
+
+    function startEditPaymentMethod(methodId) {
+      const m = (APP.user?.payment_methods || []).find((x) => x.id === methodId);
+      if (!m) return;
+      document.getElementById("pm-edit-id").value = m.id;
+      document.getElementById("pm-modal-title").textContent = "Edit Payment Method";
+      selectPopupMethodType(m.type || "upi");
+      if (m.type === "bank") {
+        document.getElementById("pm-bank-name").value = m.holder || "";
+        document.getElementById("pm-bank-acc").value = m.account || "";
+        document.getElementById("pm-bank-ifsc").value = m.ifsc || "";
+      } else {
+        document.getElementById("pm-upi-id").value = m.upi_id || "";
+        document.getElementById("pm-upi-name").value = m.holder || "";
+      }
+      document.getElementById("add-pm-popup").classList.add("open");
+    }
+
+    async function savePaymentMethodForm() {
+      const editId = document.getElementById("pm-edit-id").value;
+      const data = await runWithActionPopup(async () => {
+        const res = await fetch("/api/payment-method", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            method_id: editId,
+            pay_method: document.getElementById("pm-type").value,
+            upi_id: document.getElementById("pm-upi-id").value,
+            upi_holder: document.getElementById("pm-upi-name").value,
+            bank_holder: document.getElementById("pm-bank-name").value,
+            bank_account: document.getElementById("pm-bank-acc").value,
+            bank_ifsc: document.getElementById("pm-bank-ifsc").value
+          })
+        });
+        return await res.json();
+      }, "Submitting...", editId ? "Payment method updated!" : "Payment method added!");
+
+      if (data && data.ok) {
+        APP.user = data.user;
+        closePopup("add-pm-popup");
+        syncUI();
+      }
+    }
+
+    async function pickPaymentMethod(methodId) {
+      const res = await fetch("/api/payment-method/select", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ method_id: methodId })
+      });
+      const data = await res.json();
+      if (data.ok) {
+        APP.user = data.user;
+        renderSavedMethods();
+      }
+    }
+
+    function renderSavedMethods() {
+      const methods = APP.user?.payment_methods || [];
+      const initCard = document.getElementById("wd-initial-add-card");
+      const savedCard = document.getElementById("wd-saved-methods-card");
+
+      if (!methods.length) {
+        initCard.style.display = "flex";
+        savedCard.style.display = "none";
+        return;
+      }
+
+      initCard.style.display = "none";
+      savedCard.style.display = "block";
+
+      const selId = APP.user?.selected_method_id || "";
+      const chosen = methods.find((m) => m.id === selId) || methods[0];
+      document.getElementById("wd-selected-summary").textContent = chosen ? chosen.label : "Active";
+
+      document.getElementById("saved-methods-list").innerHTML = methods.map((m) => {
+        const active = m.id === (chosen && chosen.id);
+        const logoSym = m.type === "bank" ? "#logo-bank-official" : "#logo-upi-official";
+        return `
+          <div class="saved-method-card ${active ? 'selected' : ''}" onclick="pickPaymentMethod('${m.id}')">
+            <svg width="34" height="34" style="flex-shrink:0;"><use href="${logoSym}"/></svg>
+            <div style="min-width:0;flex:1;">
+              <div style="font-size:12.5px;font-weight:800;">${m.label}</div>
+              <div style="font-size:11px;color:var(--muted);">${m.detail}</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <button type="button" onclick="event.stopPropagation();startEditPaymentMethod('${m.id}')" style="background:var(--card);border:1px solid var(--border);color:var(--text);font-size:10.5px;font-weight:800;padding:4px 8px;border-radius:8px;cursor:pointer;">Edit</button>
+              <span style="font-size:11px;font-weight:800;color:${active ? 'var(--primary)' : 'var(--muted)'};">${active ? 'Active' : 'Select'}</span>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    async function confirmWithdraw() {
+      const amt = Number(document.getElementById("wd-amt-inp").value);
+      const methods = APP.user?.payment_methods || [];
+      const chosen = methods.find((m) => m.id === APP.user?.selected_method_id) || methods[0];
+
+      if (!amt || amt < APP.minWd) {
+        showRedToast("Minimum withdrawal amount is ₹" + APP.minWd);
+        return;
+      }
+      if (!chosen) {
+        showRedToast("Please add a payment method first.");
+        return;
+      }
+      if (!window.confirm(`Confirm withdrawal of ₹${amt} to ${chosen.label}?`)) {
+        return;
+      }
+
+      const data = await runWithActionPopup(async () => {
+        const res = await fetch("/api/withdraw", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ amount: amt })
+        });
+        return await res.json();
+      }, "Submitting...", "Withdrawal submitted!");
+
+      if (data && data.ok) {
+        APP.user = data.user;
+        document.getElementById("wd-amt-inp").value = "";
+        syncUI();
+        showGreenToast("Withdrawal request is now Pending review.");
+      }
+    }
+
+    async function doDailyClaim() {
+      const data = await runWithActionPopup(async () => {
+        const res = await fetch("/api/daily-bonus", { method: "POST" });
+        return await res.json();
+      }, "Claiming...", "Daily Bonus Claimed!");
+
+      if (data && data.ok) {
+        APP.user = data.user;
+        syncUI();
+        showGreenToast(`+₹${data.claimed_amount} Daily Bonus Claimed!`);
+      }
+    }
+
+    async function doGiftClaim() {
+      const code = document.getElementById("gift-code-field").value;
+      const data = await runWithActionPopup(async () => {
+        const res = await fetch("/api/gift-claim", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ code })
+        });
+        return await res.json();
+      }, "Submitting...", "Gift code applied!");
+
+      if (data && data.ok) {
+        APP.user = data.user;
+        document.getElementById("gift-code-field").value = "";
+        syncUI();
+        showGreenToast(`₹${data.claimed_amount} claimed!`);
+      }
+    }
+
+    async function saveUsernameOnly() {
+      const data = await runWithActionPopup(async () => {
+        const res = await fetch("/api/settings/profile", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username: document.getElementById("cfg-username").value })
+        });
+        return await res.json();
+      }, "Submitting...", "Profile saved!");
+
+      if (data && data.ok) {
+        APP.user = data.user;
+        syncUI();
+        showGreenToast("Profile name updated!");
+      }
+    }
+
+    async function changePasswordFlow() {
+      const data = await runWithActionPopup(async () => {
+        const res = await fetch("/api/settings/password", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            old_password: document.getElementById("cfg-old-pass").value,
+            new_password: document.getElementById("cfg-new-pass").value
+          })
+        });
+        return await res.json();
+      }, "Submitting...", "Password updated!");
+
+      if (data && data.ok) {
+        document.getElementById("cfg-old-pass").value = "";
+        document.getElementById("cfg-new-pass").value = "";
+        showGreenToast("Password changed successfully!");
+      }
+    }
+
+    function openAdminScreen() { document.getElementById("admin-auth-popup").classList.add("open"); }
+    function closePopup(id) { document.getElementById(id).classList.remove("open"); }
+
+    async function submitAdminLogin() {
+      const data = await runWithActionPopup(async () => {
+        const res = await fetch("/api/admin/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            admin_id: document.getElementById("adm-login-id").value,
+            admin_pass: document.getElementById("adm-login-pw").value
+          })
+        });
+        return await res.json();
+      }, "Logging in...", "Logged in!");
+
+      if (data && data.ok) {
+        closePopup("admin-auth-popup");
+        document.getElementById("auth-screen").style.display = "none";
+        document.getElementById("main-shell").style.display = "none";
+        document.getElementById("admin-panel").classList.add("open");
+        loadAdminPanel();
+      }
+    }
+
+    function statusBadgeClass(st) {
+      if (st === "Approved") return "badge-status badge-approved";
+      if (st === "Rejected") return "badge-status badge-rejected";
+      return "badge-status badge-pending";
+    }
+
+    async function loadAdminPanel() {
+      const res = await fetch("/api/admin/overview");
+      const d = await res.json();
+      if (!d.ok) return;
+
+      document.getElementById("ad-rec-rows").innerHTML = d.recharges.length ? d.recharges.map((r) => `
+        <div class="row-line">
+          <div><b>₹${r.amount}</b> · UTR: ${r.utr} · User: ${r.user_mobile}<br><span style="color:var(--muted);">${r.at}</span> <span class="${statusBadgeClass(r.status)}">${r.status}</span></div>
+          ${r.status === "Pending" ? `<div style="display:flex;gap:5px;">
+            <button type="button" class="btn btn-green" style="padding:6px 10px;" onclick="decideRec(${r.id},'Approved')">Approve</button>
+            <button type="button" class="btn btn-red" style="padding:6px 10px;" onclick="decideRec(${r.id},'Rejected')">Reject</button>
+          </div>` : ""}
+        </div>
+      `).join("") : `<div style="font-size:12px;color:var(--muted);">No recharge requests.</div>`;
+
+      document.getElementById("ad-wd-rows").innerHTML = d.withdrawals.length ? d.withdrawals.map((w) => `
+        <div class="row-line">
+          <div><b>₹${w.amount}</b> · ${w.method} <span class="${statusBadgeClass(w.status)}">${w.status}</span></div>
+          ${w.status === "Pending" ? `<div style="display:flex;gap:5px;">
+            <button type="button" class="btn btn-green" style="padding:6px 10px;" onclick="decideWd(${w.id},'Approved')">Approve</button>
+            <button type="button" class="btn btn-red" style="padding:6px 10px;" onclick="decideWd(${w.id},'Rejected')">Reject</button>
+          </div>` : ""}
+        </div>
+      `).join("") : `<div style="font-size:12px;color:var(--muted);">No withdrawal requests.</div>`;
+
+      document.getElementById("ad-user-rows").innerHTML = d.users.map((u) =>
+        `<div class="row-line"><div><b>${u.username}</b> (${u.mobile})</div><div>Fund <b>₹${u.available_fund}</b> · Income <b>₹${u.income_balance}</b></div></div>`
+      ).join("");
+    }
+
+    async function decideRec(id, status) {
+      await fetch(`/api/admin/recharge/${id}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status })
+      });
+      showGreenToast(`Recharge ${status.toLowerCase()}.`);
+      loadAdminPanel();
+    }
+
+    async function decideWd(id, status) {
+      await fetch(`/api/admin/withdraw/${id}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status })
+      });
+      showGreenToast(`Withdrawal ${status.toLowerCase()}.`);
+      loadAdminPanel();
+    }
+
+    async function adminSaveAll() {
+      const data = await runWithActionPopup(async () => {
+        const res = await fetch("/api/admin/config", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            site_name: document.getElementById("ad-site-name").value,
+            logo_url: document.getElementById("ad-logo-url").value,
+            theme_key: document.getElementById("ad-theme-key").value,
+            upi_id: document.getElementById("ad-upi-id").value,
+            upi_payee_name: document.getElementById("ad-upi-name").value || "Kit Kat",
+            min_deposit: Number(document.getElementById("ad-min-dep").value),
+            min_withdrawal: Number(document.getElementById("ad-min-wd").value),
+            telegram_support_url: document.getElementById("ad-tg-sup").value,
+            gift_channel_url: document.getElementById("ad-tg-gift").value
+          })
+        });
+        return await res.json();
+      }, "Submitting...", "Theme & settings saved!");
+
+      if (data && data.ok) {
+        window.location.reload();
+      }
+    }
+
+    async function adminCreatePlan() {
+      const data = await runWithActionPopup(async () => {
+        const res = await fetch("/api/admin/plan", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title: document.getElementById("ad-p-title").value || "New Plan",
+            description: document.getElementById("ad-p-desc").value || "Curated edition item.",
+            image_url: document.getElementById("ad-p-img").value,
+            category: document.getElementById("ad-p-cat").value,
+            price: Number(document.getElementById("ad-p-price").value),
+            daily_income: Number(document.getElementById("ad-p-daily").value),
+            total_income: Number(document.getElementById("ad-p-total").value),
+            end_days: Number(document.getElementById("ad-p-days").value)
+          })
+        });
+        return await res.json();
+      }, "Submitting...", "Plan added!");
+
+      if (data && data.ok) {
+        window.location.reload();
+      }
+    }
+
+    async function adminCreateGift() {
+      const data = await runWithActionPopup(async () => {
+        const res = await fetch("/api/admin/gift", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            code: document.getElementById("ad-g-code").value,
+            amount: Number(document.getElementById("ad-g-amt").value)
+          })
+        });
+        return await res.json();
+      }, "Submitting...", "Gift code created!");
+
+      if (data && data.ok) {
+        showGreenToast("Gift code created!");
+      }
+    }
+
+    async function adminCreateTask() {
+      const data = await runWithActionPopup(async () => {
+        const res = await fetch("/api/admin/task", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title: document.getElementById("ad-t-title").value || "New Task",
+            action_link: document.getElementById("ad-t-link").value,
+            reward_amount: Number(document.getElementById("ad-t-rew").value)
+          })
+        });
+        return await res.json();
+      }, "Submitting...", "Task added!");
+
+      if (data && data.ok) {
+        window.location.reload();
+      }
+    }
+
+    function closeAdminPanel() {
+      document.getElementById("admin-panel").classList.remove("open");
+      if (APP.user) {
+        openMainShell(false);
+      } else {
+        document.getElementById("auth-screen").style.display = "flex";
+      }
+    }
+
+    function copyInvite(withLink) {
+      if (!APP.user) return;
+      const val = withLink ? `${window.location.origin}?ref=${APP.user.referral_code}` : APP.user.referral_code;
+      navigator.clipboard?.writeText(val);
+      showGreenToast("Copied: " + val);
+    }
+
+    async function logoutNow() {
+      await fetch("/api/logout", { method: "POST" });
+      window.location.reload();
+    }
+
+    function syncUI() {
+      const u = APP.user;
+      if (!u) return;
+      renderTasks();
+      renderSavedMethods();
+
+      document.getElementById("home-bar-name").textContent = u.username;
+      document.getElementById("home-bar-bal").textContent = `Available Fund: ₹${u.available_fund}`;
+      document.getElementById("home-bar-pfp").src = u.avatar_url;
+
+      document.getElementById("inc-total").textContent = "₹" + u.income_balance;
+      document.getElementById("inc-invest").textContent = "₹" + u.total_invested;
+      document.getElementById("inc-orders").innerHTML = u.orders.length ? u.orders.map((o) => `
+        <div class="row-line">
+          <div style="display:flex;gap:10px;align-items:center;">
+            <img src="${o.plan_image}" onerror="this.src='{{ fallback }}'" style="width:44px;height:44px;border-radius:10px;object-fit:contain;background:var(--bg);" />
+            <div><b>${o.plan_title}</b> <span class="${statusBadgeClass(o.status)}">${o.status}</span><br><span style="color:var(--muted);">Rate ₹${o.daily_income}/d · Total ₹${o.total_income} · ${o.end_days}d · ${o.bought_at}</span></div>
+          </div>
+          <b>₹${o.price}</b>
+        </div>
+      `).join("") : `<div style="text-align:center;padding:12px;color:var(--muted);font-size:12px;">No plans purchased yet.</div>`;
+
+      document.getElementById("t-done").textContent = u.approved_tasks_count;
+      document.getElementById("t-earn").textContent = "₹" + u.approved_task_earnings;
+
+      const pct = Math.min(100, Math.round((u.refer_count / Math.max(1, APP.milestoneTarget)) * 100));
+      document.getElementById("r-total-big").textContent = u.refer_count;
+      document.getElementById("r-stat-cnt").textContent = u.refer_count;
+      document.getElementById("r-prog-label").textContent = `${u.refer_count} / ${APP.milestoneTarget} Invites`;
+      document.getElementById("r-prog-bar").style.width = pct + "%";
+      document.getElementById("r-code").textContent = u.referral_code;
+      document.getElementById("r-url").textContent = `${window.location.origin}?ref=${u.referral_code}`;
+      document.getElementById("r-list").innerHTML = u.referrals.length ? u.referrals.map((r) =>
+        `<div class="row-line"><span>${r.username} (UID ${r.uid})</span><span>${r.mobile}</span></div>`
+      ).join("") : `<div style="font-size:12px;color:var(--muted);">No referrals yet.</div>`;
+
+      document.getElementById("p-avatar").src = u.avatar_url;
+      document.getElementById("p-name").textContent = u.username;
+      document.getElementById("p-uid").textContent = `UID: ${u.uid} · ${u.masked_mobile}`;
+      document.getElementById("p-fund").textContent = "₹" + u.available_fund;
+      document.getElementById("p-inc").textContent = "₹" + u.income_balance;
+      document.getElementById("rec-page-bal").textContent = "₹" + u.available_fund;
+      document.getElementById("wd-page-inc").textContent = "₹" + u.income_balance;
+      document.getElementById("cfg-username").value = u.username;
+
+      /* Animated Recharge History */
+      const approvedRecSum = u.recharges.filter((r) => r.status === "Approved").reduce((acc, r) => acc + Number(r.amount || 0), 0);
+      document.getElementById("rec-hist-total").textContent = "₹" + approvedRecSum;
+      document.getElementById("rec-hist-count").textContent = u.recharges.length;
+      document.getElementById("rec-history-box").innerHTML = u.recharges.length ? u.recharges.map((r, idx) => `
+        <div class="tx-card" style="animation-delay:${idx * 0.05}s;">
+          <div class="tx-left">
+            <div class="tx-icon-box" style="background:#DCFCE7;color:var(--green);">
+              <svg width="20" height="20"><use href="#ico-deposit-distinct"/></svg>
+            </div>
+            <div class="tx-meta">
+              <div class="tx-title">${r.method || "UPI / QR Deposit"}</div>
+              <div class="tx-sub">UTR: ${r.utr} · ${r.at}</div>
+            </div>
+          </div>
+          <div class="tx-right">
+            <div class="tx-amt" style="color:var(--green);">+₹${r.amount}</div>
+            <span class="${statusBadgeClass(r.status)}">${r.status}</span>
+          </div>
+        </div>
+      `).join("") : `<div class="empty-state-box">No recharge transactions yet.</div>`;
+
+      /* Animated Withdrawal History */
+      const approvedWdSum = u.withdrawals.filter((w) => w.status === "Approved").reduce((acc, w) => acc + Number(w.amount || 0), 0);
+      document.getElementById("wd-hist-total").textContent = "₹" + approvedWdSum;
+      document.getElementById("wd-hist-count").textContent = u.withdrawals.length;
+      document.getElementById("wd-history-box").innerHTML = u.withdrawals.length ? u.withdrawals.map((w, idx) => `
+        <div class="tx-card" style="animation-delay:${idx * 0.05}s;">
+          <div class="tx-left">
+            <div class="tx-icon-box" style="background:var(--primary-soft);color:var(--primary);">
+              <svg width="20" height="20"><use href="#ico-withdraw-distinct"/></svg>
+            </div>
+            <div class="tx-meta">
+              <div class="tx-title">${w.method}</div>
+              <div class="tx-sub">${w.at}</div>
+            </div>
+          </div>
+          <div class="tx-right">
+            <div class="tx-amt" style="color:var(--primary);">-₹${w.amount}</div>
+            <span class="${statusBadgeClass(w.status)}">${w.status}</span>
+          </div>
+        </div>
+      `).join("") : `<div class="empty-state-box">No withdrawal requests yet.</div>`;
+
+      document.getElementById("bonus-log-list").innerHTML = u.bonuses.length ? u.bonuses.map((b) =>
+        `<div class="row-line"><span style="color:var(--green);font-weight:800;">+₹${b.amount}</span><span>${b.at}</span></div>`
+      ).join("") : `<div style="font-size:12px;color:var(--muted);">No daily claims yet.</div>`;
+
+      document.getElementById("gift-log-list").innerHTML = u.gifts.length ? u.gifts.map((g) =>
+        `<div class="row-line"><span><b>${g.code}</b> (+₹${g.amount})</span><span>${g.at}</span></div>`
+      ).join("") : `<div style="font-size:12px;color:var(--muted);">No gift codes claimed yet.</div>`;
+    }
+
+    init();
+  </script>
 </body>
 </html>
 """
 
-# ==============================================================================
-# FLASK ROUTES
-# ==============================================================================
+
 @app.route("/")
-@login_required
 def index():
-    conn = get_db()
-    user = conn.execute("SELECT * FROM users WHERE id = ?", (session["user_id"],)).fetchone()
-    if not user:
-        session.clear()
-        return redirect(url_for("auth"))
-
-    min_inv = int(float(get_setting("min_investment", CONFIG["MIN_INVESTMENT"])))
-    products_rows = conn.execute("SELECT * FROM products WHERE price >= ? ORDER BY price ASC", (min_inv,)).fetchall()
-    tasks_rows = conn.execute("SELECT * FROM tasks ORDER BY id ASC LIMIT 5").fetchall()
-    inv_rows = conn.execute("SELECT * FROM investments WHERE user_id = ? ORDER BY id DESC", (user["id"],)).fetchall()
-    conn.close()
-
-    products = [dict(r) for r in products_rows]
-    tasks = [dict(r) for r in tasks_rows]
-    investments = [dict(r) for r in inv_rows]
+    cfg = SiteConfig.query.first()
+    ann = Announcement.query.filter_by(is_active=True).first()
+    banners = Banner.query.order_by(Banner.sort_order.asc(), Banner.id.asc()).all()
+    plans = Plan.query.order_by(Plan.id.asc()).all()
+    tasks = Task.query.filter_by(is_active=True).order_by(Task.id.asc()).all()
+    user = current_user()
 
     return render_template_string(
-        MAIN_TEMPLATE,
-        user=dict(user),
-        banners=CONFIG["BANNERS"],
-        products=products,
-        tasks=tasks,
-        investments=investments,
-        min_investment=min_inv,
-        upi_id=get_setting("upi_id", CONFIG["UPI_ID"]),
-        upi_name=get_setting("upi_name", CONFIG["UPI_PAYEE_NAME"])
+        HTML,
+        cfg=cfg,
+        th=THEMES.get(cfg.theme_key, THEMES["red_white"]),
+        themes=THEMES,
+        img=IMG,
+        fallback=IMG["fallback"],
+        ann_text=ann.text if ann else "Welcome!",
+        activity_badge=APP_SETTINGS["ACTIVITY_BADGE_TEXT"],
+        activity_feed=build_activity_feed(plans),
+        banners=[{"id": b.id, "title": b.title, "image_url": b.image_url} for b in banners],
+        plans=[
+            {
+                "id": p.id,
+                "category": p.category,
+                "badge_limit": p.badge_limit,
+                "title": p.title,
+                "description": p.description,
+                "image_url": p.image_url,
+                "price": p.price,
+                "daily_income": p.daily_income,
+                "total_income": p.total_income,
+                "end_days": p.end_days,
+            }
+            for p in plans
+        ],
+        tasks=[
+            {
+                "id": t.id,
+                "title": t.title,
+                "description": t.description,
+                "action_link": t.action_link,
+                "image_url": t.image_url,
+                "reward_amount": t.reward_amount,
+            }
+            for t in tasks
+        ],
+        user=serialize_user(user) if user else None,
     )
 
-@app.route("/auth", methods=["GET", "POST"])
-def auth():
-    error = None
-    success = None
-    if request.method == "POST":
-        action = request.form.get("action")
-        phone = request.form.get("phone", "").strip()
-        password = request.form.get("password", "").strip()
-        conn = get_db()
 
-        if action == "register":
-            name = request.form.get("name", "").strip()
-            if not name or not phone or not password:
-                error = "Please fill in all fields."
-            else:
-                existing = conn.execute("SELECT id FROM users WHERE phone = ?", (phone,)).fetchone()
-                if existing:
-                    error = "This mobile number is already registered. Please sign in."
-                else:
-                    ref_code = "KK" + "".join(random.choices(string.ascii_uppercase + string.digits, k=6))
-                    cur = conn.execute(
-                        "INSERT INTO users (name, phone, password, balance, referral_code, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-                        (name, phone, password, CONFIG["SIGNUP_BONUS"], ref_code, datetime.utcnow().isoformat())
-                    )
-                    conn.commit()
-                    session["user_id"] = cur.lastrowid
-                    conn.close()
-                    return redirect(url_for("index"))
-        else:
-            user = conn.execute("SELECT * FROM users WHERE phone = ? AND password = ?", (phone, password)).fetchone()
-            if user:
-                session["user_id"] = user["id"]
-                conn.close()
-                return redirect(url_for("index"))
-            else:
-                error = "Invalid mobile number or password."
-        conn.close()
+@app.post("/api/register")
+def api_register():
+    d = request.get_json(silent=True) or {}
+    mobile = re.sub(r"\D", "", str(d.get("mobile") or ""))
+    pw = str(d.get("password") or "")
+    cpw = str(d.get("confirm_password") or "")
+    ref = (str(d.get("referral_code") or "")).strip().upper() or None
 
-    return render_template_string(AUTH_TEMPLATE, error=error, success=success, signup_bonus=CONFIG["SIGNUP_BONUS"])
+    if len(mobile) < 10:
+        return jsonify({"ok": False, "error": "Enter a valid 10-digit mobile number."}), 400
+    if len(pw) < 8 or not re.search(r"\d", pw):
+        return jsonify({"ok": False, "error": "Password must be at least 8 characters and include at least 1 number."}), 400
+    if pw != cpw:
+        return jsonify({"ok": False, "error": "Passwords do not match."}), 400
+    if User.query.filter_by(mobile=mobile).first():
+        return jsonify({"ok": False, "error": "This phone number is already registered. Please sign in."}), 409
 
-@app.route("/logout")
-def logout():
+    uid = str(random.randint(100000, 999999))
+    while User.query.filter_by(uid=uid).first():
+        uid = str(random.randint(100000, 999999))
+
+    u = User(
+        uid=uid,
+        username=f"Member{random.randint(1000, 9999)}",
+        mobile=mobile,
+        password_hash=generate_password_hash(pw),
+        referral_code=f"CA{uid}",
+        invited_by=ref,
+    )
+    db.session.add(u)
+    db.session.commit()
+
+    if ref:
+        inviter = User.query.filter_by(referral_code=ref).first()
+        if inviter and inviter.id != u.id:
+            cfg = SiteConfig.query.first()
+            total_inv = User.query.filter_by(invited_by=inviter.referral_code).count()
+            if total_inv >= cfg.referral_milestone_count:
+                inviter.income_balance += cfg.referral_milestone_bonus
+                inviter.available_fund += cfg.referral_milestone_bonus
+                db.session.commit()
+
+    session.clear()
+    session["user_id"] = u.id
+    session.permanent = bool(d.get("remember", True))
+    session.modified = True
+    return jsonify({"ok": True, "user": serialize_user(u)})
+
+
+@app.post("/api/login")
+def api_login():
+    d = request.get_json(silent=True) or {}
+    mobile = re.sub(r"\D", "", str(d.get("mobile") or ""))
+    pw = str(d.get("password") or "")
+    u = User.query.filter_by(mobile=mobile).first()
+    if not u or not check_password_hash(u.password_hash, pw):
+        return jsonify({"ok": False, "error": "Invalid mobile number or password."}), 401
+    if u.is_blocked:
+        return jsonify({"ok": False, "error": "Account suspended."}), 403
+    session.clear()
+    session["user_id"] = u.id
+    session.permanent = bool(d.get("remember", True))
+    session.modified = True
+    return jsonify({"ok": True, "user": serialize_user(u)})
+
+
+@app.get("/api/state")
+def api_state():
+    u = current_user()
+    if not u:
+        return jsonify({"ok": False}), 401
+    plans = Plan.query.order_by(Plan.id.asc()).all()
+    tasks = Task.query.filter_by(is_active=True).order_by(Task.id.asc()).all()
+    return jsonify({
+        "ok": True,
+        "user": serialize_user(u),
+        "plans": [
+            {
+                "id": p.id,
+                "category": p.category,
+                "badge_limit": p.badge_limit,
+                "title": p.title,
+                "description": p.description,
+                "image_url": p.image_url,
+                "price": p.price,
+                "daily_income": p.daily_income,
+                "total_income": p.total_income,
+                "end_days": p.end_days,
+            }
+            for p in plans
+        ],
+        "tasks": [
+            {
+                "id": t.id,
+                "title": t.title,
+                "description": t.description,
+                "action_link": t.action_link,
+                "image_url": t.image_url,
+                "reward_amount": t.reward_amount,
+            }
+            for t in tasks
+        ],
+    })
+
+
+@app.post("/api/logout")
+def api_logout():
     session.pop("user_id", None)
-    return redirect(url_for("auth"))
-
-# ==============================================================================
-# USER JSON APIS
-# ==============================================================================
-@app.route("/api/invest", methods=["POST"])
-@login_required
-def api_invest():
-    data = request.get_json(silent=True) or {}
-    product_id = data.get("product_id")
-    min_inv = float(get_setting("min_investment", CONFIG["MIN_INVESTMENT"]))
-
-    conn = get_db()
-    user = conn.execute("SELECT * FROM users WHERE id = ?", (session["user_id"],)).fetchone()
-    prod = conn.execute("SELECT * FROM products WHERE id = ?", (product_id,)).fetchone()
-
-    if not prod or prod["price"] < min_inv:
-        conn.close()
-        return jsonify({"ok": False, "error": f"Minimum investment is ₹{int(min_inv)}."})
-
-    if user["balance"] < prod["price"]:
-        conn.close()
-        return jsonify({"ok": False, "need_funds": True, "error": "Insufficient wallet balance. Please add funds via QR."})
-
-    new_bal = user["balance"] - prod["price"]
-    total_ret = prod["daily_return"] * prod["days"]
-    conn.execute("UPDATE users SET balance = ? WHERE id = ?", (new_bal, user["id"]))
-    conn.execute("""
-        INSERT INTO investments (user_id, product_id, product_name, amount, daily_return, days, total_return, status, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, 'Active', ?)
-    """, (user["id"], prod["id"], prod["name"], prod["price"], prod["daily_return"], prod["days"], total_ret, datetime.utcnow().isoformat()))
-    conn.commit()
-    conn.close()
-    return jsonify({"ok": True, "balance": new_bal})
-
-@app.route("/api/redeem", methods=["POST"])
-@login_required
-def api_redeem():
-    data = request.get_json(silent=True) or {}
-    code = data.get("code", "").strip().upper()
-    conn = get_db()
-    gc = conn.execute("SELECT * FROM gift_codes WHERE code = ? AND active = 1", (code,)).fetchone()
-    if not gc or gc["used_count"] >= gc["max_uses"]:
-        conn.close()
-        return jsonify({"ok": False, "error": "Invalid or expired gift code."})
-
-    already = conn.execute("SELECT id FROM redeemed_codes WHERE user_id = ? AND code = ?", (session["user_id"], code)).fetchone()
-    if already:
-        conn.close()
-        return jsonify({"ok": False, "error": "You have already redeemed this code."})
-
-    user = conn.execute("SELECT balance FROM users WHERE id = ?", (session["user_id"],)).fetchone()
-    new_bal = user["balance"] + gc["amount"]
-    conn.execute("UPDATE users SET balance = ? WHERE id = ?", (new_bal, session["user_id"]))
-    conn.execute("UPDATE gift_codes SET used_count = used_count + 1 WHERE id = ?", (gc["id"],))
-    conn.execute("INSERT INTO redeemed_codes (user_id, code, redeemed_at) VALUES (?, ?, ?)", (session["user_id"], code, datetime.utcnow().isoformat()))
-    conn.commit()
-    conn.close()
-    return jsonify({"ok": True, "amount": gc["amount"], "balance": new_bal})
-
-@app.route("/api/deposit", methods=["POST"])
-@login_required
-def api_deposit():
-    data = request.get_json(silent=True) or {}
-    amount = float(data.get("amount", 0))
-    method = data.get("method", "UPI")
-    utr = data.get("utr", "").strip()
-    min_inv = float(get_setting("min_investment", CONFIG["MIN_INVESTMENT"]))
-    if amount < min_inv or not utr:
-        return jsonify({"ok": False, "error": f"Minimum deposit is ₹{int(min_inv)} and UTR is required."})
-
-    conn = get_db()
-    conn.execute("""
-        INSERT INTO transactions (user_id, type, amount, method, utr_or_details, status, created_at)
-        VALUES (?, 'Deposit', ?, ?, ?, 'Pending', ?)
-    """, (session["user_id"], amount, method, utr, datetime.utcnow().isoformat()))
-    conn.commit()
-    conn.close()
+    session.modified = True
     return jsonify({"ok": True})
 
-@app.route("/api/withdraw", methods=["POST"])
-@login_required
-def api_withdraw():
-    data = request.get_json(silent=True) or {}
-    amount = float(data.get("amount", 0))
-    upi = data.get("upi", "").strip()
-    conn = get_db()
-    user = conn.execute("SELECT balance FROM users WHERE id = ?", (session["user_id"],)).fetchone()
-    if amount < 200 or amount > user["balance"] or not upi:
-        conn.close()
-        return jsonify({"ok": False, "error": "Check withdrawal amount (Min ₹200) and wallet balance."})
 
-    new_bal = user["balance"] - amount
-    conn.execute("UPDATE users SET balance = ? WHERE id = ?", (new_bal, session["user_id"]))
-    conn.execute("""
-        INSERT INTO transactions (user_id, type, amount, method, utr_or_details, status, created_at)
-        VALUES (?, 'Withdrawal', ?, 'UPI', ?, 'Pending', ?)
-    """, (session["user_id"], amount, upi, datetime.utcnow().isoformat()))
-    conn.commit()
-    conn.close()
-    return jsonify({"ok": True, "balance": new_bal})
+@app.post("/api/buy-plan/<int:pid>")
+def api_buy_plan(pid):
+    u = current_user()
+    if not u:
+        return jsonify({"ok": False, "error": "Please login first."}), 401
+    p = db.session.get(Plan, pid)
+    if not p:
+        return jsonify({"ok": False, "error": "Plan not found."}), 404
 
-# ==============================================================================
-# ADMIN ROUTES
-# ==============================================================================
-@app.route("/admin/login", methods=["GET", "POST"])
-def admin_login():
-    error = None
-    if request.method == "POST":
-        if request.form.get("password") == CONFIG["ADMIN_PASSWORD"]:
-            session["is_admin"] = True
-            return redirect(url_for("admin_panel"))
-        error = "Incorrect admin password."
-    return render_template_string(ADMIN_LOGIN_TEMPLATE, error=error)
+    if u.available_fund < p.price:
+        return jsonify({"ok": False, "error": "Insufficient Balance"}), 400
 
-@app.route("/admin")
-@admin_required
-def admin_panel():
-    conn = get_db()
-    tasks = [dict(r) for r in conn.execute("SELECT * FROM tasks ORDER BY id ASC").fetchall()]
-    products = [dict(r) for r in conn.execute("SELECT * FROM products ORDER BY id ASC").fetchall()]
-    transactions = [dict(r) for r in conn.execute("SELECT * FROM transactions ORDER BY id DESC LIMIT 30").fetchall()]
-    conn.close()
-    return render_template_string(
-        ADMIN_DASHBOARD_TEMPLATE,
-        tasks=tasks,
-        products=products,
-        transactions=transactions,
-        upi_id=get_setting("upi_id", CONFIG["UPI_ID"]),
-        min_investment=get_setting("min_investment", CONFIG["MIN_INVESTMENT"]),
-        msg=request.args.get("msg")
+    u.available_fund -= p.price
+    if u.recharge_balance >= p.price:
+        u.recharge_balance -= p.price
+    else:
+        rem = p.price - u.recharge_balance
+        u.recharge_balance = 0
+        u.income_balance = max(0, u.income_balance - rem)
+
+    u.total_invested += p.price
+    u.income_balance += p.daily_income
+    u.available_fund += p.daily_income
+
+    if u.invited_by:
+        inviter = User.query.filter_by(referral_code=u.invited_by).first()
+        cfg = SiteConfig.query.first()
+        if inviter:
+            comm = (p.price * cfg.referral_commission_pct) // 100
+            inviter.income_balance += comm
+            inviter.available_fund += comm
+
+    db.session.add(
+        UserOrder(
+            user_id=u.id,
+            plan_id=p.id,
+            plan_title=p.title,
+            plan_image=p.image_url,
+            price=p.price,
+            daily_income=p.daily_income,
+            total_income=p.total_income,
+            end_days=p.end_days,
+        )
     )
+    db.session.commit()
+    return jsonify({"ok": True, "user": serialize_user(u)})
 
-@app.route("/admin/update_task", methods=["POST"])
-@admin_required
-def admin_update_task():
-    conn = get_db()
-    conn.execute("""
-        UPDATE tasks SET title = ?, subtitle = ?, reward = ?, bot_url = ? WHERE id = ?
-    """, (
-        request.form.get("title"),
-        request.form.get("subtitle"),
-        float(request.form.get("reward", 10)),
-        request.form.get("bot_url"),
-        int(request.form.get("task_id"))
-    ))
-    conn.commit()
-    conn.close()
-    return redirect(url_for("admin_panel", msg="Task updated successfully!"))
 
-@app.route("/admin/update_product", methods=["POST"])
-@admin_required
-def admin_update_product():
-    price = max(220.0, float(request.form.get("price", 220)))
-    conn = get_db()
-    conn.execute("""
-        UPDATE products SET name = ?, image = ?, price = ?, daily_return = ?, days = ?, badge = ? WHERE id = ?
-    """, (
-        request.form.get("name"),
-        request.form.get("image"),
-        price,
-        float(request.form.get("daily_return", 35)),
-        int(request.form.get("days", 15)),
-        request.form.get("badge", "Best Product of Today"),
-        int(request.form.get("product_id"))
-    ))
-    conn.commit()
-    conn.close()
-    return redirect(url_for("admin_panel", msg="Product updated successfully!"))
+@app.post("/api/task-complete/<int:tid>")
+def api_task_complete(tid):
+    u = current_user()
+    if not u:
+        return jsonify({"ok": False, "error": "Login required."}), 401
+    t = db.session.get(Task, tid)
+    if not t:
+        return jsonify({"ok": False, "error": "Task not found."}), 404
+    already = TaskClaim.query.filter_by(user_id=u.id, task_id=tid, status="Approved").first()
+    if already:
+        return jsonify({"ok": False, "error": "This task is already completed."}), 400
 
-@app.route("/admin/create_code", methods=["POST"])
-@admin_required
-def admin_create_code():
-    code = request.form.get("code", "").strip().upper()
-    amount = float(request.form.get("amount", 10))
+    db.session.add(TaskClaim(user_id=u.id, task_id=tid, proof=t.action_link, status="Approved"))
+    u.income_balance += t.reward_amount
+    u.available_fund += t.reward_amount
+    db.session.commit()
+    return jsonify({"ok": True, "reward_amount": t.reward_amount, "user": serialize_user(u)})
+
+
+@app.post("/api/recharge-utr")
+def api_recharge_utr():
+    u = current_user()
+    cfg = SiteConfig.query.first()
+    if not u:
+        return jsonify({"ok": False, "error": "Login required."}), 401
+    d = request.get_json(silent=True) or {}
+    amt = int(d.get("amount") or 0)
+    utr = (str(d.get("utr") or "")).strip()
+    if amt < cfg.min_deposit:
+        return jsonify({"ok": False, "error": f"Minimum deposit is ₹{cfg.min_deposit}."}), 400
+    if len(utr) < 6:
+        return jsonify({"ok": False, "error": "Please enter a valid UTR number."}), 400
+
+    db.session.add(RechargeOrder(user_id=u.id, amount=amt, method="Kit Kat QR / UPI", utr=utr, status="Pending"))
+    db.session.commit()
+    return jsonify({"ok": True, "user": serialize_user(u)})
+
+
+@app.post("/api/payment-method")
+def api_save_payment_method():
+    u = current_user()
+    if not u:
+        return jsonify({"ok": False, "error": "Login required."}), 401
+    d = request.get_json(silent=True) or {}
+    edit_id = str(d.get("method_id") or "").strip()
+    mtype = "bank" if d.get("pay_method") == "bank" else "upi"
+    methods = get_user_methods(u)
+
+    if mtype == "upi":
+        upi_id = (str(d.get("upi_id") or "")).strip()
+        holder = (str(d.get("upi_holder") or "")).strip()
+        if not upi_id or "@" not in upi_id:
+            return jsonify({"ok": False, "error": "Enter a valid UPI ID."}), 400
+        entry = {
+            "id": edit_id or f"upi_{random.randint(10000,99999)}",
+            "type": "upi",
+            "upi_id": upi_id,
+            "holder": holder or u.username,
+            "label": f"UPI · {upi_id}",
+            "detail": f"Holder: {holder or u.username}",
+            "summary": f"UPI: {upi_id} ({holder or u.username})",
+        }
+    else:
+        holder = (str(d.get("bank_holder") or "")).strip()
+        acc = (str(d.get("bank_account") or "")).strip()
+        ifsc = (str(d.get("bank_ifsc") or "")).strip().upper()
+        if not acc or not ifsc:
+            return jsonify({"ok": False, "error": "Enter Account Number and IFSC code."}), 400
+        entry = {
+            "id": edit_id or f"bank_{random.randint(10000,99999)}",
+            "type": "bank",
+            "holder": holder or u.username,
+            "account": acc,
+            "ifsc": ifsc,
+            "label": f"Bank · {acc[-4:] if len(acc) >= 4 else acc} ({ifsc})",
+            "detail": f"Holder: {holder or u.username} · Acc: {acc}",
+            "summary": f"Bank: {acc} / {ifsc} ({holder or u.username})",
+        }
+
+    if edit_id:
+        methods = [entry if m.get("id") == edit_id else m for m in methods]
+    else:
+        methods.append(entry)
+
+    u.saved_methods_json = json.dumps(methods)
+    u.selected_method_id = entry["id"]
+    db.session.commit()
+    return jsonify({"ok": True, "user": serialize_user(u)})
+
+
+@app.post("/api/payment-method/select")
+def api_select_payment_method():
+    u = current_user()
+    if not u:
+        return jsonify({"ok": False, "error": "Login required."}), 401
+    d = request.get_json(silent=True) or {}
+    mid = str(d.get("method_id") or "")
+    if any(m.get("id") == mid for m in get_user_methods(u)):
+        u.selected_method_id = mid
+        db.session.commit()
+    return jsonify({"ok": True, "user": serialize_user(u)})
+
+
+@app.post("/api/withdraw")
+def api_withdraw():
+    u = current_user()
+    cfg = SiteConfig.query.first()
+    if not u:
+        return jsonify({"ok": False, "error": "Login required."}), 401
+    d = request.get_json(silent=True) or {}
+    amt = int(d.get("amount") or 0)
+    if amt < cfg.min_withdrawal:
+        return jsonify({"ok": False, "error": f"Minimum withdrawal is ₹{cfg.min_withdrawal}."}), 400
+    if u.income_balance < amt:
+        return jsonify({"ok": False, "error": "Insufficient Balance"}), 400
+
+    methods = get_user_methods(u)
+    chosen = next((m for m in methods if m.get("id") == u.selected_method_id), None) or (methods[0] if methods else None)
+    if not chosen:
+        return jsonify({"ok": False, "error": "Please add and select a payment method first."}), 400
+
+    u.income_balance -= amt
+    u.available_fund = max(0, u.available_fund - amt)
+    db.session.add(WithdrawOrder(user_id=u.id, amount=amt, payout_summary=chosen["summary"], status="Pending"))
+    db.session.commit()
+    return jsonify({"ok": True, "user": serialize_user(u)})
+
+
+@app.post("/api/daily-bonus")
+def api_daily_bonus():
+    u = current_user()
+    cfg = SiteConfig.query.first()
+    if not u:
+        return jsonify({"ok": False, "error": "Login required."}), 401
+    today = datetime.utcnow().strftime("%Y-%m-%d")
+    if u.last_bonus_date == today:
+        return jsonify({"ok": False, "error": "Today's bonus is already claimed."}), 400
+    u.last_bonus_date = today
+    u.income_balance += cfg.daily_bonus_amount
+    u.available_fund += cfg.daily_bonus_amount
+    db.session.add(BonusLog(user_id=u.id, amount=cfg.daily_bonus_amount))
+    db.session.commit()
+    return jsonify({"ok": True, "claimed_amount": cfg.daily_bonus_amount, "user": serialize_user(u)})
+
+
+@app.post("/api/gift-claim")
+def api_gift_claim():
+    u = current_user()
+    if not u:
+        return jsonify({"ok": False, "error": "Login required."}), 401
+    d = request.get_json(silent=True) or {}
+    code = (str(d.get("code") or "")).strip().upper()
+    gc = GiftCode.query.filter_by(code=code, is_active=True).first()
+    if not gc or gc.used_users >= gc.max_users:
+        return jsonify({"ok": False, "error": "Invalid or expired gift code."}), 400
+    if GiftClaim.query.filter_by(user_id=u.id, gift_id=gc.id).first():
+        return jsonify({"ok": False, "error": "Gift code already claimed."}), 400
+    gc.used_users += 1
+    u.income_balance += gc.amount
+    u.available_fund += gc.amount
+    db.session.add(GiftClaim(user_id=u.id, gift_id=gc.id, code=gc.code, amount=gc.amount))
+    db.session.commit()
+    return jsonify({"ok": True, "claimed_amount": gc.amount, "user": serialize_user(u)})
+
+
+@app.post("/api/settings/profile")
+def api_settings_profile():
+    u = current_user()
+    if not u:
+        return jsonify({"ok": False, "error": "Login required."}), 401
+    d = request.get_json(silent=True) or {}
+    name = (str(d.get("username") or "")).strip()
+    if len(name) < 2:
+        return jsonify({"ok": False, "error": "Enter a valid display name."}), 400
+    u.username = name
+    db.session.commit()
+    return jsonify({"ok": True, "user": serialize_user(u)})
+
+
+@app.post("/api/settings/password")
+def api_settings_password():
+    u = current_user()
+    if not u:
+        return jsonify({"ok": False, "error": "Login required."}), 401
+    d = request.get_json(silent=True) or {}
+    old_pw = str(d.get("old_password") or "")
+    new_pw = str(d.get("new_password") or "")
+
+    if not check_password_hash(u.password_hash, old_pw):
+        return jsonify({"ok": False, "error": "Old password is incorrect."}), 400
+    if len(new_pw) < 8 or not re.search(r"\d", new_pw):
+        return jsonify({"ok": False, "error": "New password must be at least 8 characters and include 1 number."}), 400
+
+    u.password_hash = generate_password_hash(new_pw)
+    db.session.commit()
+    return jsonify({"ok": True, "user": serialize_user(u)})
+
+
+@app.post("/api/admin/login")
+def api_admin_login():
+    d = request.get_json(silent=True) or {}
+    if str(d.get("admin_id") or "").strip() == APP_SETTINGS["ADMIN_ID"] and str(d.get("admin_pass") or "") == APP_SETTINGS["ADMIN_PASS"]:
+        session["admin_auth"] = True
+        session.modified = True
+        return jsonify({"ok": True})
+    return jsonify({"ok": False, "error": "Invalid Admin ID or Password."}), 401
+
+
+@app.get("/api/admin/overview")
+def api_admin_overview():
+    if not is_admin_logged():
+        return jsonify({"ok": False}), 403
+    recs = RechargeOrder.query.order_by(RechargeOrder.created_at.desc()).limit(30).all()
+    wds = WithdrawOrder.query.order_by(WithdrawOrder.created_at.desc()).limit(30).all()
+    users = User.query.order_by(User.created_at.desc()).limit(30).all()
+    user_map = {x.id: mask_mobile(x.mobile) for x in users}
+    return jsonify({
+        "ok": True,
+        "recharges": [
+            {
+                "id": r.id,
+                "amount": r.amount,
+                "utr": r.utr,
+                "status": r.status,
+                "user_mobile": user_map.get(r.user_id, str(r.user_id)),
+                "at": r.created_at.strftime("%Y-%m-%d %H:%M"),
+            }
+            for r in recs
+        ],
+        "withdrawals": [{"id": w.id, "amount": w.amount, "method": w.payout_summary, "status": w.status} for w in wds],
+        "users": [{"username": u.username, "mobile": mask_mobile(u.mobile), "available_fund": u.available_fund, "income_balance": u.income_balance} for u in users],
+    })
+
+
+@app.post("/api/admin/recharge/<int:rid>")
+def api_admin_decide_recharge(rid):
+    if not is_admin_logged():
+        return jsonify({"ok": False}), 403
+    d = request.get_json(silent=True) or {}
+    r = db.session.get(RechargeOrder, rid)
+    if not r:
+        return jsonify({"ok": False, "error": "Recharge order not found."}), 404
+    status = "Approved" if d.get("status") == "Approved" else "Rejected"
+    if r.status == "Pending" and status == "Approved":
+        u = db.session.get(User, r.user_id)
+        if u:
+            u.recharge_balance += r.amount
+            u.available_fund += r.amount
+            if u.invited_by:
+                inviter = User.query.filter_by(referral_code=u.invited_by).first()
+                cfg = SiteConfig.query.first()
+                if inviter:
+                    comm = (r.amount * cfg.referral_commission_pct) // 100
+                    inviter.income_balance += comm
+                    inviter.available_fund += comm
+    r.status = status
+    db.session.commit()
+    return jsonify({"ok": True})
+
+
+@app.post("/api/admin/withdraw/<int:wid>")
+def api_admin_decide_withdraw(wid):
+    if not is_admin_logged():
+        return jsonify({"ok": False}), 403
+    d = request.get_json(silent=True) or {}
+    w = db.session.get(WithdrawOrder, wid)
+    if not w:
+        return jsonify({"ok": False, "error": "Withdrawal order not found."}), 404
+    status = "Approved" if d.get("status") == "Approved" else "Rejected"
+    if w.status == "Pending" and status == "Rejected":
+        u = db.session.get(User, w.user_id)
+        if u:
+            u.income_balance += w.amount
+            u.available_fund += w.amount
+    w.status = status
+    db.session.commit()
+    return jsonify({"ok": True})
+
+
+@app.post("/api/admin/config")
+def api_admin_config():
+    if not is_admin_logged():
+        return jsonify({"ok": False}), 403
+    d = request.get_json(silent=True) or {}
+    cfg = SiteConfig.query.first()
+    cfg.site_name = (str(d.get("site_name") or cfg.site_name)).strip()
+    cfg.logo_url = (str(d.get("logo_url") or cfg.logo_url)).strip()
+    if d.get("theme_key") in THEMES:
+        cfg.theme_key = d["theme_key"]
+    cfg.upi_id = (str(d.get("upi_id") or cfg.upi_id)).strip()
+    cfg.upi_payee_name = (str(d.get("upi_payee_name") or "Kit Kat")).strip()
+    cfg.min_deposit = int(d.get("min_deposit") or cfg.min_deposit)
+    cfg.min_withdrawal = int(d.get("min_withdrawal") or cfg.min_withdrawal)
+    cfg.telegram_support_url = (str(d.get("telegram_support_url") or cfg.telegram_support_url)).strip()
+    cfg.gift_channel_url = (str(d.get("gift_channel_url") or cfg.gift_channel_url)).strip()
+    db.session.commit()
+    return jsonify({"ok": True})
+
+
+@app.post("/api/admin/plan")
+def api_admin_plan():
+    if not is_admin_logged():
+        return jsonify({"ok": False}), 403
+    d = request.get_json(silent=True) or {}
+    cat = "vip" if d.get("category") == "vip" else "normal"
+    db.session.add(
+        Plan(
+            category=cat,
+            badge_limit="VIP" if cat == "vip" else "Limit 0/10",
+            title=(str(d.get("title") or "New Plan")).strip(),
+            description=(str(d.get("description") or "Curated edition item.")).strip(),
+            image_url=(str(d.get("image_url") or IMG["normal_plan_1"])).strip(),
+            price=int(d.get("price") or 500),
+            daily_income=int(d.get("daily_income") or 200),
+            total_income=int(d.get("total_income") or 600),
+            end_days=int(d.get("end_days") or 3),
+        )
+    )
+    db.session.commit()
+    return jsonify({"ok": True})
+
+
+@app.post("/api/admin/gift")
+def api_admin_gift():
+    if not is_admin_logged():
+        return jsonify({"ok": False}), 403
+    d = request.get_json(silent=True) or {}
+    code = (str(d.get("code") or "")).strip().upper()
+    amt = int(d.get("amount") or 50)
     if code:
-        conn = get_db()
-        conn.execute("INSERT OR REPLACE INTO gift_codes (code, amount, max_uses, used_count, active) VALUES (?, ?, 500, 0, 1)", (code, amount))
-        conn.commit()
-        conn.close()
-    return redirect(url_for("admin_panel", msg=f"Gift code {code} created!"))
+        db.session.add(GiftCode(code=code, amount=amt, max_users=100))
+        db.session.commit()
+    return jsonify({"ok": True})
 
-@app.route("/admin/update_settings", methods=["POST"])
-@admin_required
-def admin_update_settings():
-    set_setting("upi_id", request.form.get("upi_id", CONFIG["UPI_ID"]).strip())
-    min_inv = max(220, int(float(request.form.get("min_investment", 220))))
-    set_setting("min_investment", str(min_inv))
-    return redirect(url_for("admin_panel", msg="Settings updated!"))
 
-@app.route("/admin/tx_action", methods=["POST"])
-@admin_required
-def admin_tx_action():
-    tx_id = int(request.form.get("tx_id"))
-    decision = request.form.get("decision")
-    conn = get_db()
-    tx = conn.execute("SELECT * FROM transactions WHERE id = ?", (tx_id,)).fetchone()
-    if tx and tx["status"] == "Pending":
-        conn.execute("UPDATE transactions SET status = ? WHERE id = ?", (decision, tx_id))
-        if tx["type"] == "Deposit" and decision == "Approved":
-            conn.execute("UPDATE users SET balance = balance + ? WHERE id = ?", (tx["amount"], tx["user_id"]))
-        elif tx["type"] == "Withdrawal" and decision == "Rejected":
-            conn.execute("UPDATE users SET balance = balance + ? WHERE id = ?", (tx["amount"], tx["user_id"]))
-        conn.commit()
-    conn.close()
-    return redirect(url_for("admin_panel", msg=f"Transaction #{tx_id} marked as {decision}."))
+@app.post("/api/admin/task")
+def api_admin_task():
+    if not is_admin_logged():
+        return jsonify({"ok": False}), 403
+    d = request.get_json(silent=True) or {}
+    db.session.add(
+        Task(
+            title=(str(d.get("title") or "New Task")).strip(),
+            description="Open the task link to finish and claim your reward.",
+            action_link=(str(d.get("action_link") or "https://t.me")).strip(),
+            image_url=IMG["normal_plan_1"],
+            reward_amount=int(d.get("reward_amount") or 25),
+        )
+    )
+    db.session.commit()
+    return jsonify({"ok": True})
+
 
 if __name__ == "__main__":
-    port = int(os.environ.get("PORT", 5000))
-    app.run(host="0.0.0.0", port=port, debug=False)
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)), debug=True)
