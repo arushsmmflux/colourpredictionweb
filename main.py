@@ -544,7 +544,7 @@ HTML = """<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>{{ cfg.site_name }}</title>
   <style>
     :root {
@@ -575,10 +575,67 @@ HTML = """<!DOCTYPE html>
     html, body {
       max-width: 100%;
       overflow-x: hidden;
+      overscroll-behavior-y: none;
       background: var(--bg);
       color: var(--text);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
       -webkit-font-smoothing: antialiased;
+      -webkit-text-size-adjust: 100%;
+      touch-action: pan-y;
+    }
+
+    /* Custom Pull-to-Refresh & Top Refresh Pill */
+    .ptr-indicator {
+      position: fixed;
+      top: 0;
+      left: 50%;
+      transform: translate3d(-50%, -70px, 0);
+      z-index: 150;
+      background: var(--card);
+      color: var(--primary);
+      border: 1.5px solid var(--border);
+      border-radius: 999px;
+      padding: 8px 16px;
+      font-size: 12px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.18);
+      transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+      pointer-events: none;
+      opacity: 0;
+    }
+    .ptr-indicator.visible {
+      opacity: 1;
+    }
+    .ptr-spin {
+      width: 16px;
+      height: 16px;
+      border: 2.5px solid var(--primary-soft);
+      border-top-color: var(--primary);
+      border-radius: 50%;
+      animation: spin360 0.65s linear infinite;
+    }
+    .app-refresh-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      border: 1px solid rgba(255,255,255,0.35);
+      background: rgba(255,255,255,0.18);
+      color: #fff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: transform 0.25s ease, background 0.15s ease;
+    }
+    .app-refresh-btn:active {
+      transform: scale(0.92);
+    }
+    .app-refresh-btn.spinning svg {
+      animation: spin360 0.65s linear infinite;
     }
 
     button, a, input, select, [role="button"], .menu-link, .premium-tile, .saved-method-card, .pm-choice-card, .add-method-card {
@@ -614,7 +671,7 @@ HTML = """<!DOCTYPE html>
       position: absolute;
       inset: 0;
       background: linear-gradient(160deg, rgba(16, 12, 18, 0.76), rgba(30, 20, 40, 0.56));
-      backdrop-filter: blur(3px);
+      
     }
 
     .auth-sheet {
@@ -1275,50 +1332,85 @@ HTML = """<!DOCTYPE html>
       text-align: right;
     }
 
+    @keyframes btnShineSweep {
+      0% { transform: translate3d(-140%, 0, 0) skewX(-22deg); }
+      45%, 100% { transform: translate3d(260%, 0, 0) skewX(-22deg); }
+    }
+
+    @keyframes pulseGlow {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.025); }
+    }
+
+    @keyframes coinBounce {
+      0% { transform: scale(0.4) translateY(10px); opacity: 0; }
+      60% { transform: scale(1.15) translateY(-4px); opacity: 1; }
+      100% { transform: scale(1) translateY(0); opacity: 1; }
+    }
+
     .btn {
+      position: relative;
+      overflow: hidden;
       border: none;
       border-radius: var(--radius-btn);
-      padding: 11px 14px;
+      padding: 12px 15px;
       font-weight: 800;
       font-size: 13px;
+      letter-spacing: 0.2px;
       cursor: pointer;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       gap: 6px;
       text-decoration: none;
-      transition: transform 0.13s ease, filter 0.15s ease, box-shadow 0.18s ease;
-    }
-
-    .btn:hover {
-      filter: brightness(0.96);
+      will-change: transform;
+      transform: translate3d(0, 0, 0);
+      transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.18s ease;
     }
 
     .btn:active {
       transform: scale(0.96);
     }
 
+    .btn-red, .btn-green, .btn-blue {
+      border-top: 1px solid rgba(255, 255, 255, 0.38);
+    }
+
+    .btn-red::after, .btn-green::after, .btn-blue::after, .b-center::after {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 42%;
+      height: 100%;
+      background: linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.42) 50%, rgba(255,255,255,0) 100%);
+      pointer-events: none;
+      animation: btnShineSweep 3.2s ease-in-out infinite;
+    }
+
     .btn-red {
-      background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+      background: linear-gradient(180deg, rgba(255,255,255,0.16) 0%, rgba(255,255,255,0) 50%), linear-gradient(135deg, var(--primary), var(--primary-dark));
       color: #fff;
-      box-shadow: var(--shadow-btn);
+      box-shadow: 0 6px 16px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.32);
     }
 
     .btn-green {
-      background: linear-gradient(135deg, var(--green), #0F6B29);
+      background: linear-gradient(180deg, rgba(255,255,255,0.18) 0%, rgba(255,255,255,0) 50%), linear-gradient(135deg, var(--green), #0F6B29);
       color: #fff;
-      box-shadow: 0 4px 12px rgba(19, 138, 54, 0.22);
+      box-shadow: 0 6px 16px rgba(19, 138, 54, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.34);
     }
 
     .btn-blue {
-      background: linear-gradient(135deg, var(--blue), #104B8E);
+      background: linear-gradient(180deg, rgba(255,255,255,0.18) 0%, rgba(255,255,255,0) 50%), linear-gradient(135deg, var(--blue), #104B8E);
       color: #fff;
-      box-shadow: 0 4px 12px rgba(21, 101, 192, 0.2);
+      box-shadow: 0 6px 16px rgba(21, 101, 192, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.34);
     }
 
     .btn-soft {
       background: var(--primary-soft);
       color: var(--primary);
+      border: 1px solid var(--border);
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04);
     }
 
     .hero-banner-top {
@@ -1517,7 +1609,7 @@ HTML = """<!DOCTYPE html>
       max-width: 480px;
       height: 68px;
       background: var(--nav-bg);
-      backdrop-filter: blur(12px);
+      
       border-top: 1px solid var(--border);
       display: grid;
       grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -1573,13 +1665,15 @@ HTML = """<!DOCTYPE html>
     }
 
     .b-center {
-      width: 56px;
-      height: 56px;
+      position: relative;
+      overflow: hidden;
+      width: 58px;
+      height: 58px;
       border-radius: 50%;
       border: 3px solid var(--card);
-      background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+      background: linear-gradient(180deg, rgba(255,255,255,0.2) 0%, rgba(255,255,255,0) 50%), linear-gradient(135deg, var(--primary), var(--primary-dark));
       color: #fff;
-      box-shadow: 0 8px 18px rgba(0, 0, 0, 0.28);
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255,255,255,0.4);
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -1587,7 +1681,8 @@ HTML = """<!DOCTYPE html>
       font-size: 10px;
       font-weight: 800;
       cursor: pointer;
-      transition: transform 0.14s ease;
+      will-change: transform;
+      transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
     }
 
     .b-center:active {
@@ -1598,7 +1693,7 @@ HTML = """<!DOCTYPE html>
       position: fixed;
       inset: 0;
       background: rgba(10, 10, 14, 0.62);
-      backdrop-filter: blur(2px);
+      
       display: none;
       align-items: center;
       justify-content: center;
@@ -1738,6 +1833,12 @@ HTML = """<!DOCTYPE html>
 </head>
 <body>
 
+  <!-- CUSTOM IN-APP PULL-TO-REFRESH INDICATOR -->
+  <div id="ptr-indicator" class="ptr-indicator">
+    <span class="ptr-spin"></span>
+    <span id="ptr-text">Pull to refresh</span>
+  </div>
+
   <div id="toast-green" class="toast toast-green">
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><polyline points="20 6 9 17 4 12"/></svg>
     <span id="toast-green-msg"></span>
@@ -1874,6 +1975,9 @@ HTML = """<!DOCTYPE html>
           <div class="home-user-name" id="home-bar-name">Member</div>
           <div class="home-user-bal" id="home-bar-bal">Available Fund: ₹0</div>
         </div>
+        <button type="button" id="top-refresh-btn" class="app-refresh-btn" onclick="triggerCustomRefresh()" aria-label="Refresh">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+        </button>
         <img id="home-bar-pfp" src="{{ fallback }}" onerror="this.src='{{ fallback }}'" class="home-pfp" onclick="goTab('profile', true)" alt="Profile" />
       </div>
 
@@ -2546,6 +2650,94 @@ HTML = """<!DOCTYPE html>
       }
     }
 
+    /* Prevent Pinch Zoom & Double-Tap Zoom on Android/iOS */
+    document.addEventListener("gesturestart", (e) => e.preventDefault(), { passive: false });
+    document.addEventListener("gesturechange", (e) => e.preventDefault(), { passive: false });
+    document.addEventListener("gestureend", (e) => e.preventDefault(), { passive: false });
+    document.addEventListener("touchmove", (e) => {
+      if (e.touches && e.touches.length > 1) e.preventDefault();
+    }, { passive: false });
+    let lastTouchEnd = 0;
+    document.addEventListener("touchend", (e) => {
+      const now = Date.now();
+      if (now - lastTouchEnd <= 280) e.preventDefault();
+      lastTouchEnd = now;
+    }, { passive: false });
+
+    /* Custom In-App Pull-to-Refresh & Button Refresh (Replaces Browser Refresh) */
+    let ptrStartY = 0;
+    let ptrPulling = false;
+    let ptrRefreshing = false;
+
+    async function triggerCustomRefresh() {
+      if (ptrRefreshing) return;
+      ptrRefreshing = true;
+      const ptrEl = document.getElementById("ptr-indicator");
+      const ptrTxt = document.getElementById("ptr-text");
+      const topBtn = document.getElementById("top-refresh-btn");
+      if (topBtn) topBtn.classList.add("spinning");
+      ptrTxt.textContent = "Refreshing...";
+      ptrEl.classList.add("visible");
+      ptrEl.style.transform = "translate3d(-50%, 16px, 0)";
+
+      try {
+        const res = await fetch("/api/state", { cache: "no-store" });
+        const d = await res.json();
+        if (d && d.ok) {
+          APP.user = d.user;
+          if (d.plans) APP.plans = d.plans;
+          if (d.tasks) APP.tasks = d.tasks;
+          renderPlans();
+          syncUI();
+          showGreenToast("Updated!");
+        }
+      } catch (_) {
+        showRedToast("Could not refresh.");
+      } finally {
+        setTimeout(() => {
+          ptrEl.style.transform = "translate3d(-50%, -70px, 0)";
+          ptrEl.classList.remove("visible");
+          if (topBtn) topBtn.classList.remove("spinning");
+          ptrRefreshing = false;
+        }, 420);
+      }
+    }
+
+    document.addEventListener("touchstart", (e) => {
+      if (window.scrollY <= 0 && e.touches.length === 1 && !ptrRefreshing) {
+        ptrStartY = e.touches[0].clientY;
+        ptrPulling = true;
+      }
+    }, { passive: true });
+
+    document.addEventListener("touchmove", (e) => {
+      if (!ptrPulling || ptrRefreshing) return;
+      const dy = e.touches[0].clientY - ptrStartY;
+      if (dy > 12 && window.scrollY <= 0) {
+        const pull = Math.min(dy * 0.45, 72);
+        const ptrEl = document.getElementById("ptr-indicator");
+        const ptrTxt = document.getElementById("ptr-text");
+        ptrEl.classList.add("visible");
+        ptrEl.style.transform = `translate3d(-50%, ${pull - 48}px, 0)`;
+        ptrTxt.textContent = pull >= 56 ? "Release to refresh" : "Pull to refresh";
+      }
+    }, { passive: true });
+
+    document.addEventListener("touchend", (e) => {
+      if (!ptrPulling || ptrRefreshing) return;
+      ptrPulling = false;
+      const ptrEl = document.getElementById("ptr-indicator");
+      const currentTransform = ptrEl.style.transform || "";
+      const match = currentTransform.match(/translate3d\(-50%,\s*([\d.-]+)px/);
+      const yVal = match ? parseFloat(match[1]) : -70;
+      if (yVal >= 8) {
+        triggerCustomRefresh();
+      } else {
+        ptrEl.style.transform = "translate3d(-50%, -70px, 0)";
+        ptrEl.classList.remove("visible");
+      }
+    }, { passive: true });
+
     function init() {
       renderSlider();
       renderPlans();
@@ -2661,8 +2853,8 @@ HTML = """<!DOCTYPE html>
 
     function renderPlans() {
       const items = APP.plans.filter((p) => p.category === APP.planCat);
-      document.getElementById("plans-list").innerHTML = items.map((p) => `
-        <div class="plan-item">
+      document.getElementById("plans-list").innerHTML = items.map((p, i) => `
+        <div class="plan-item" style="animation: slideUpItem 0.25s ease-out ${Math.min(i * 0.04, 0.24)}s both;">
           <div style="font-size:15px;font-weight:800;margin-bottom:3px;">${p.title}</div>
           <div style="font-size:11.5px;color:var(--muted);margin-bottom:9px;">${p.description || ""}</div>
           <div class="plan-grid">
@@ -2985,12 +3177,12 @@ HTML = """<!DOCTYPE html>
       const data = await runWithActionPopup(async () => {
         const res = await fetch("/api/daily-bonus", { method: "POST" });
         return await res.json();
-      }, "Submitting...", "Bonus claimed!");
+      }, "Claiming...", "Daily Bonus Claimed!");
 
       if (data && data.ok) {
         APP.user = data.user;
         syncUI();
-        showGreenToast(`₹${data.claimed_amount} claimed!`);
+        showGreenToast(`+₹${data.claimed_amount} Daily Bonus Claimed!`);
       }
     }
 
@@ -3457,6 +3649,45 @@ def api_login():
     session.permanent = bool(d.get("remember", True))
     session.modified = True
     return jsonify({"ok": True, "user": serialize_user(u)})
+
+
+@app.get("/api/state")
+def api_state():
+    u = current_user()
+    if not u:
+        return jsonify({"ok": False}), 401
+    plans = Plan.query.order_by(Plan.id.asc()).all()
+    tasks = Task.query.filter_by(is_active=True).order_by(Task.id.asc()).all()
+    return jsonify({
+        "ok": True,
+        "user": serialize_user(u),
+        "plans": [
+            {
+                "id": p.id,
+                "category": p.category,
+                "badge_limit": p.badge_limit,
+                "title": p.title,
+                "description": p.description,
+                "image_url": p.image_url,
+                "price": p.price,
+                "daily_income": p.daily_income,
+                "total_income": p.total_income,
+                "end_days": p.end_days,
+            }
+            for p in plans
+        ],
+        "tasks": [
+            {
+                "id": t.id,
+                "title": t.title,
+                "description": t.description,
+                "action_link": t.action_link,
+                "image_url": t.image_url,
+                "reward_amount": t.reward_amount,
+            }
+            for t in tasks
+        ],
+    })
 
 
 @app.post("/api/logout")
