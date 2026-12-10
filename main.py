@@ -3,9 +3,11 @@ import os
 import random
 import string
 import urllib.parse
+import urllib.request
+import re
 from datetime import datetime, date
 
-from flask import Flask, jsonify, make_response, render_template_string, request
+from flask import Flask, Response, jsonify, make_response, render_template_string, request
 from flask_sqlalchemy import SQLAlchemy
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -57,12 +59,12 @@ CONFIG = {
         "Suresh Jangid", "Ramesh Suthar", "Dinesh Mali", "Naresh Kumawat", "Mukesh Gehlot",
         "Deepak Bhargava", "Gaurav Mathur", "Ankit Vijay", "Mayank Jain", "Piyush Khandelwal",
         "Harshil Shah", "Jay Patel", "Meet Desai", "Kevan Parikh", "Dhaval Modi",
-        "Chirag Trivedi", "Bhargav Bhatt", "hardik Vyas", "Jigar Mehta", "Nimit Panchal",
+        "Chirag Trivedi", "Bhargav Bhatt", "Hardik Vyas", "Jigar Mehta", "Nimit Panchal",
         "Riddhi Shah", "Kruti Patel", "Janki Desai", "Bhumi Parekh", "Kinjal Modi",
         "Hiral Trivedi", "Falguni Bhatt", "Payal Vyas", "Mansi Joshi", "Urvi Dave",
         "Srinivas Murthy", "Venkatesh Prasad", "Ramesh Babu", "Prakash Naidu", "Kiran Kumar",
         "Madhukar Reddy", "Sudheer Raju", "Phani Kumar", "Srikanth Varma", "Bharath Simha",
-        "Lavanya Reddy", "Spandana Rao", "Keerthana Nair", " Meghana Hegde", "Harshitha Gowda",
+        "Lavanya Reddy", "Spandana Rao", "Keerthana Nair", "Meghana Hegde", "Harshitha Gowda",
         "Aishwarya Iyer", "Poornima Menon", "Shweta Kulkarni", "Chaitra Shetty", "Deepika Nair",
         "Madhuri Dixit", "Rekha Sharma", "Sunita Verma", "Geeta Kapoor", "Suman Tiwari",
         "Rita Pandey", "Anita Yadav", "Seema Mishra", "Babita Dubey", "Kiran Rajput",
@@ -73,7 +75,7 @@ CONFIG = {
         "Sudhir Mishra", "Naveen Dubey", "Ajay Singh", "Vijay Rathore", "Sanjeev Thakur",
         "Manoj Kumar", "Pradeep Nair", "Satish Menon", "Umesh Kulkarni", "Rakesh Patil",
         "Dharmendra Sawant", "Shailendra Jadhav", "Ravindra Shinde", "Mahendra More", "Jagdish Pawar",
-        "Kailash Gaikwad", "Babulal Kadam", "Gopal Chavan", " Mohan Nikam", "Ramakrishna Kale",
+        "Kailash Gaikwad", "Babulal Kadam", "Gopal Chavan", "Mohan Nikam", "Ramakrishna Kale",
         "Lakshminarayana Rao", "Narayana Murthy", "Suryanarayana Raju", "Satyanarayana Reddy", "Subrahmanyam Iyer",
         "Chandrashekhar Joshi", "Purushottam Kulkarni", "Balakrishna Naidu", "Radhakrishnan Nair", "Janardhan Menon",
         "Satyajit Ray", "Rabindranath Tagore", "Subhas Bose", "Arindam Chatterjee", "Kaushik Banerjee",
@@ -207,6 +209,75 @@ app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 
 db = SQLAlchemy(app)
 
+_IMG_CACHE = {}
+
+
+def _fallback_svg_bytes(label="Kit Kat Rewards"):
+    safe_label = re.sub(r"[^A-Za-z0-9 &₹.-]", "", label)[:24] or "Kit Kat Rewards"
+    svg = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="480" height="240" viewBox="0 0 480 240">'
+        f'<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">'
+        f'<stop offset="0%" stop-color="#e60023"/><stop offset="100%" stop-color="#990016"/>'
+        f'</linearGradient></defs>'
+        f'<rect width="480" height="240" rx="20" fill="url(#g)"/>'
+        f'<rect x="18" y="18" width="444" height="204" rx="14" fill="none" stroke="rgba(255,255,255,0.35)" stroke-width="2"/>'
+        f'<text x="240" y="112" text-anchor="middle" fill="#ffffff" font-family="Arial,sans-serif" font-size="28" font-weight="bold">{safe_label}</text>'
+        f'<text x="240" y="146" text-anchor="middle" fill="rgba(255,255,255,0.85)" font-family="Arial,sans-serif" font-size="14">Daily Rewards &amp; Investment</text>'
+        f'</svg>'
+    ).encode("utf-8")
+    return svg, "image/svg+xml"
+
+
+@app.route("/api/img-proxy")
+def api_img_proxy():
+    target_url = (request.args.get("url") or "").strip()
+    if not target_url.startswith(("http://", "https://")):
+        data, mime = _fallback_svg_bytes("Kit Kat Rewards")
+        return Response(data, mimetype=mime)
+
+    if target_url in _IMG_CACHE:
+        data, mime = _IMG_CACHE[target_url]
+        return Response(data, mimetype=mime, headers={"Cache-Control": "public, max-age=3600"})
+
+    try:
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8",
+        }
+        req = urllib.request.Request(target_url, headers=headers)
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            ctype = (resp.headers.get("Content-Type") or "").lower()
+            raw = resp.read()
+
+            if ctype.startswith("image/"):
+                _IMG_CACHE[target_url] = (raw, ctype.split(";")[0].strip())
+                return Response(raw, mimetype=ctype.split(";")[0].strip(), headers={"Cache-Control": "public, max-age=3600"})
+
+            html_text = raw.decode("utf-8", errors="ignore")
+            m_og = re.search(r'<meta[^>]+property=["\']og:image["\'][^>]+content=["\']([^"\']+)["\']', html_text, re.I)
+            if not m_og:
+                m_og = re.search(r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+property=["\']og:image["\']', html_text, re.I)
+            if not m_og:
+                m_og = re.search(r'https://i\.ibb\.co/[A-Za-z0-9_-]+/[^\s"\'<>]+', html_text)
+
+            direct_img = ""
+            if m_og:
+                direct_img = m_og.group(1) if m_og.lastindex else m_og.group(0)
+
+            if direct_img and direct_img.startswith(("http://", "https://")):
+                req2 = urllib.request.Request(direct_img, headers=headers)
+                with urllib.request.urlopen(req2, timeout=8) as resp2:
+                    ctype2 = (resp2.headers.get("Content-Type") or "image/jpeg").split(";")[0].strip()
+                    raw2 = resp2.read()
+                    if raw2:
+                        _IMG_CACHE[target_url] = (raw2, ctype2)
+                        return Response(raw2, mimetype=ctype2, headers={"Cache-Control": "public, max-age=3600"})
+    except Exception:
+        pass
+
+    data, mime = _fallback_svg_bytes("Kit Kat Rewards")
+    return Response(data, mimetype=mime, headers={"Cache-Control": "public, max-age=300"})
+
 
 # ==============================================================================
 # 2. DATABASE SCHEMA (SQLITE / SQLALCHEMY)
@@ -276,7 +347,7 @@ class Banner(db.Model):
 class Plan(db.Model):
     __tablename__ = "plans"
     id = db.Column(db.Integer, primary_key=True)
-    category = db.Column(db.String(20), default="normal")  # "normal" / "vip"
+    category = db.Column(db.String(20), default="normal")
     badge_limit = db.Column(db.String(80), default="Daily ROI")
     title = db.Column(db.String(140), nullable=False)
     description = db.Column(db.String(400), default="")
@@ -442,7 +513,7 @@ class RechargeOrder(db.Model):
     amount = db.Column(db.Float, nullable=False)
     method = db.Column(db.String(80), default="UPI QR")
     utr = db.Column(db.String(80), unique=True, nullable=False)
-    status = db.Column(db.String(30), default="Pending")  # Pending / Approved / Rejected
+    status = db.Column(db.String(30), default="Pending")
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
     def to_dict(self, user=None):
@@ -467,7 +538,7 @@ class WithdrawOrder(db.Model):
     amount = db.Column(db.Float, nullable=False)
     method_type = db.Column(db.String(40), default="UPI")
     method_details = db.Column(db.String(260), nullable=False)
-    status = db.Column(db.String(30), default="Pending")  # Pending / Approved / Rejected
+    status = db.Column(db.String(30), default="Pending")
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
     def to_dict(self, user=None):
@@ -1386,129 +1457,156 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
        ========================================================================= */
     :root,
     [data-theme="red_white"] {
-      --primary: #e11d48;
-      --primary-dark: #be123c;
-      --primary-soft: rgba(225, 29, 72, 0.12);
-      --bg: #f8fafc;
+      --primary: #e60023;
+      --primary-dark: #b3001b;
+      --primary-soft: rgba(230, 0, 35, 0.14);
+      --primary-glow: rgba(230, 0, 35, 0.36);
+      --bg: #f4f6fb;
       --card: #ffffff;
       --text: #0f172a;
-      --muted: #64748b;
+      --muted: #526075;
       --border: #e2e8f0;
-      --green: #16a34a;
+      --green: #059669;
+      --green-dark: #047857;
       --blue: #2563eb;
-      --nav-bg: rgba(255, 255, 255, 0.94);
+      --blue-dark: #1d4ed8;
+      --nav-bg: rgba(255, 255, 255, 0.96);
     }
 
     [data-theme="blue_white"] {
       --primary: #2563eb;
       --primary-dark: #1d4ed8;
-      --primary-soft: rgba(37, 99, 235, 0.12);
-      --bg: #f8fafc;
+      --primary-soft: rgba(37, 99, 235, 0.14);
+      --primary-glow: rgba(37, 99, 235, 0.36);
+      --bg: #f4f7fc;
       --card: #ffffff;
       --text: #0f172a;
-      --muted: #64748b;
-      --border: #e2e8f0;
-      --green: #16a34a;
+      --muted: #526075;
+      --border: #dbeafe;
+      --green: #059669;
+      --green-dark: #047857;
       --blue: #2563eb;
-      --nav-bg: rgba(255, 255, 255, 0.94);
+      --blue-dark: #1d4ed8;
+      --nav-bg: rgba(255, 255, 255, 0.96);
     }
 
     [data-theme="blue_black"] {
       --primary: #3b82f6;
       --primary-dark: #2563eb;
-      --primary-soft: rgba(59, 130, 246, 0.18);
-      --bg: #090d16;
+      --primary-soft: rgba(59, 130, 246, 0.20);
+      --primary-glow: rgba(59, 130, 246, 0.42);
+      --bg: #080c14;
       --card: #111827;
       --text: #f8fafc;
       --muted: #94a3b8;
       --border: #1e293b;
-      --green: #22c55e;
-      --blue: #60a5fa;
-      --nav-bg: rgba(17, 24, 39, 0.94);
+      --green: #10b981;
+      --green-dark: #059669;
+      --blue: #3b82f6;
+      --blue-dark: #2563eb;
+      --nav-bg: rgba(17, 24, 39, 0.96);
     }
 
     [data-theme="orange_white"] {
       --primary: #ea580c;
       --primary-dark: #c2410c;
-      --primary-soft: rgba(234, 88, 12, 0.12);
+      --primary-soft: rgba(234, 88, 12, 0.14);
+      --primary-glow: rgba(234, 88, 12, 0.36);
       --bg: #fffaf5;
       --card: #ffffff;
       --text: #1c1917;
       --muted: #78716c;
       --border: #fed7aa;
-      --green: #16a34a;
+      --green: #059669;
+      --green-dark: #047857;
       --blue: #2563eb;
-      --nav-bg: rgba(255, 255, 255, 0.94);
+      --blue-dark: #1d4ed8;
+      --nav-bg: rgba(255, 255, 255, 0.96);
     }
 
     [data-theme="orange_black"] {
       --primary: #f97316;
       --primary-dark: #ea580c;
-      --primary-soft: rgba(249, 115, 22, 0.18);
+      --primary-soft: rgba(249, 115, 22, 0.20);
+      --primary-glow: rgba(249, 115, 22, 0.42);
       --bg: #0c0a09;
       --card: #1c1917;
       --text: #fafaf9;
       --muted: #a8a29e;
       --border: #292524;
-      --green: #22c55e;
-      --blue: #60a5fa;
-      --nav-bg: rgba(28, 25, 23, 0.94);
+      --green: #10b981;
+      --green-dark: #059669;
+      --blue: #3b82f6;
+      --blue-dark: #2563eb;
+      --nav-bg: rgba(28, 25, 23, 0.96);
     }
 
     [data-theme="green_white"] {
       --primary: #16a34a;
       --primary-dark: #15803d;
-      --primary-soft: rgba(22, 163, 74, 0.12);
-      --bg: #f6fdf9;
+      --primary-soft: rgba(22, 163, 74, 0.14);
+      --primary-glow: rgba(22, 163, 74, 0.36);
+      --bg: #f4fdf7;
       --card: #ffffff;
       --text: #052e16;
       --muted: #4b5563;
       --border: #bbf7d0;
-      --green: #16a34a;
+      --green: #059669;
+      --green-dark: #047857;
       --blue: #2563eb;
-      --nav-bg: rgba(255, 255, 255, 0.94);
+      --blue-dark: #1d4ed8;
+      --nav-bg: rgba(255, 255, 255, 0.96);
     }
 
     [data-theme="green_black"] {
       --primary: #22c55e;
       --primary-dark: #16a34a;
-      --primary-soft: rgba(34, 197, 94, 0.18);
+      --primary-soft: rgba(34, 197, 94, 0.20);
+      --primary-glow: rgba(34, 197, 94, 0.42);
       --bg: #051109;
       --card: #0c1f13;
       --text: #f0fdf4;
       --muted: #86efac;
       --border: #14532d;
-      --green: #4ade80;
-      --blue: #60a5fa;
-      --nav-bg: rgba(12, 31, 19, 0.94);
+      --green: #22c55e;
+      --green-dark: #16a34a;
+      --blue: #3b82f6;
+      --blue-dark: #2563eb;
+      --nav-bg: rgba(12, 31, 19, 0.96);
     }
 
     [data-theme="yellow_white"] {
       --primary: #eab308;
       --primary-dark: #ca8a04;
       --primary-soft: rgba(234, 179, 8, 0.16);
+      --primary-glow: rgba(234, 179, 8, 0.36);
       --bg: #fefce8;
       --card: #ffffff;
       --text: #1e293b;
       --muted: #64748b;
       --border: #fef08a;
-      --green: #16a34a;
+      --green: #059669;
+      --green-dark: #047857;
       --blue: #2563eb;
-      --nav-bg: rgba(255, 255, 255, 0.94);
+      --blue-dark: #1d4ed8;
+      --nav-bg: rgba(255, 255, 255, 0.96);
     }
 
     [data-theme="yellow_black"] {
       --primary: #facc15;
       --primary-dark: #eab308;
-      --primary-soft: rgba(250, 204, 21, 0.18);
+      --primary-soft: rgba(250, 204, 21, 0.20);
+      --primary-glow: rgba(250, 204, 21, 0.42);
       --bg: #0f0d05;
       --card: #1a170a;
       --text: #fefce8;
       --muted: #fde047;
       --border: #3f3611;
       --green: #22c55e;
-      --blue: #60a5fa;
-      --nav-bg: rgba(26, 23, 10, 0.94);
+      --green-dark: #16a34a;
+      --blue: #3b82f6;
+      --blue-dark: #2563eb;
+      --nav-bg: rgba(26, 23, 10, 0.96);
     }
 
     * {
@@ -1566,8 +1664,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     }
 
     @keyframes pulseGlow {
-      0%, 100% { box-shadow: 0 6px 20px var(--primary-soft); }
-      50% { box-shadow: 0 6px 28px rgba(225, 29, 72, 0.38); }
+      0%, 100% { box-shadow: 0 6px 20px var(--primary-glow); }
+      50% { box-shadow: 0 8px 28px var(--primary-glow); }
     }
 
     @keyframes floatOrb {
@@ -1588,7 +1686,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       max-width: 540px;
       margin: 0 auto;
       min-height: 100vh;
-      padding-bottom: 96px;
+      padding-bottom: 100px;
       position: relative;
     }
 
@@ -1606,12 +1704,12 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       padding: 13px 16px;
       border-radius: 16px;
       color: #ffffff;
-      font-weight: 600;
+      font-weight: 700;
       font-size: 14px;
       display: flex;
       align-items: center;
       gap: 10px;
-      box-shadow: 0 14px 32px rgba(0, 0, 0, 0.24);
+      box-shadow: 0 14px 32px rgba(0, 0, 0, 0.25);
       transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
       pointer-events: none;
     }
@@ -1619,8 +1717,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       transform: translate(-50%, 0);
       pointer-events: auto;
     }
-    .toast-green { background: linear-gradient(135deg, #16a34a, #15803d); }
-    .toast-red { background: linear-gradient(135deg, #dc2626, #b91c1c); }
+    .toast-green { background: linear-gradient(135deg, #059669, #047857); }
+    .toast-red { background: linear-gradient(135deg, #e60023, #b3001b); }
 
     /* =========================================================================
        AUTH SCREEN (#auth-screen)
@@ -1640,7 +1738,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     .auth-scrim {
       position: fixed;
       inset: 0;
-      background: linear-gradient(160deg, rgba(15, 23, 42, 0.78), rgba(15, 23, 42, 0.62));
+      background: linear-gradient(160deg, rgba(10, 15, 28, 0.82), rgba(20, 12, 24, 0.68));
       backdrop-filter: blur(8px);
       -webkit-backdrop-filter: blur(8px);
       z-index: 1;
@@ -1650,13 +1748,13 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       position: fixed;
       border-radius: 50%;
       filter: blur(55px);
-      opacity: 0.42;
+      opacity: 0.45;
       z-index: 2;
       pointer-events: none;
       animation: floatOrb 7s ease-in-out infinite;
     }
     .orb-1 { width: 220px; height: 220px; background: var(--primary); top: 8%; left: 6%; }
-    .orb-2 { width: 260px; height: 260px; background: #f59e0b; bottom: 10%; right: 5%; animation-delay: 2.5s; }
+    .orb-2 { width: 260px; height: 260px; background: #2563eb; bottom: 10%; right: 5%; animation-delay: 2.5s; }
 
     .auth-card {
       position: relative;
@@ -1664,10 +1762,10 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       width: 100%;
       max-width: 420px;
       background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 24px;
+      border: 1.5px solid var(--border);
+      border-radius: 26px;
       padding: 26px 22px;
-      box-shadow: 0 24px 54px rgba(0, 0, 0, 0.35);
+      box-shadow: 0 24px 54px rgba(0, 0, 0, 0.38);
       animation: popIn 0.22s ease-out;
     }
 
@@ -1679,14 +1777,15 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       margin-bottom: 18px;
     }
     .auth-logo {
-      width: 68px;
-      height: 68px;
-      border-radius: 18px;
+      width: 72px;
+      height: 72px;
+      border-radius: 20px;
       object-fit: contain;
-      background: var(--primary-soft);
-      border: 1px solid var(--border);
+      background: var(--bg);
+      border: 2px solid var(--primary);
       padding: 6px;
       margin-bottom: 10px;
+      box-shadow: 0 8px 20px var(--primary-soft);
     }
     .auth-tabs {
       display: grid;
@@ -1702,32 +1801,32 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       border: none;
       background: transparent;
       color: var(--muted);
-      font-weight: 700;
+      font-weight: 800;
       font-size: 14px;
       padding: 10px;
       border-radius: 10px;
     }
     .auth-tab-btn.active {
-      background: var(--primary);
+      background: linear-gradient(135deg, var(--primary), var(--primary-dark));
       color: #ffffff;
-      box-shadow: 0 4px 12px var(--primary-soft);
+      box-shadow: 0 4px 14px var(--primary-glow);
     }
 
     .field-group { margin-bottom: 13px; }
     .field-label {
       display: block;
-      font-size: 12px;
-      font-weight: 700;
+      font-size: 11.5px;
+      font-weight: 800;
       color: var(--muted);
       margin-bottom: 6px;
       text-transform: uppercase;
-      letter-spacing: 0.4px;
+      letter-spacing: 0.45px;
     }
     .inp {
       width: 100%;
       padding: 12px 14px;
-      border-radius: 12px;
-      border: 1px solid var(--border);
+      border-radius: 13px;
+      border: 1.5px solid var(--border);
       background: var(--bg);
       color: var(--text);
       font-size: 14px;
@@ -1744,24 +1843,53 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       border: none;
       border-radius: 14px;
       padding: 13px 16px;
-      background: var(--primary);
+      background: linear-gradient(135deg, var(--primary), var(--primary-dark));
       color: #ffffff;
       font-family: 'Outfit', sans-serif;
-      font-weight: 700;
+      font-weight: 800;
       font-size: 15px;
       letter-spacing: 0.3px;
+      box-shadow: 0 6px 18px var(--primary-glow);
     }
-    .btn-primary:hover { background: var(--primary-dark); }
-    .btn-glow { animation: pulseGlow 2.4s infinite; }
+    .btn-primary:hover { filter: brightness(1.06); }
+    .btn-glow { animation: pulseGlow 2.2s infinite; }
+
+    .btn-green {
+      width: 100%;
+      border: none;
+      border-radius: 14px;
+      padding: 13px 16px;
+      background: linear-gradient(135deg, var(--green), var(--green-dark));
+      color: #ffffff;
+      font-family: 'Outfit', sans-serif;
+      font-weight: 800;
+      font-size: 14.5px;
+      box-shadow: 0 6px 16px rgba(5, 150, 105, 0.3);
+    }
+    .btn-green:hover { filter: brightness(1.06); }
+
+    .btn-blue {
+      width: 100%;
+      border: none;
+      border-radius: 14px;
+      padding: 13px 16px;
+      background: linear-gradient(135deg, var(--blue), var(--blue-dark));
+      color: #ffffff;
+      font-family: 'Outfit', sans-serif;
+      font-weight: 800;
+      font-size: 14.5px;
+      box-shadow: 0 6px 16px rgba(37, 99, 235, 0.3);
+    }
+    .btn-blue:hover { filter: brightness(1.06); }
 
     .btn-secondary {
       width: 100%;
-      border: 1px solid var(--border);
+      border: 1.5px solid var(--border);
       border-radius: 14px;
       padding: 12px 16px;
       background: var(--bg);
       color: var(--text);
-      font-weight: 700;
+      font-weight: 800;
       font-size: 14px;
     }
 
@@ -1774,49 +1902,73 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       align-items: center;
       justify-content: space-between;
     }
+    .top-brand-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .top-brand-mini-logo {
+      width: 36px;
+      height: 36px;
+      border-radius: 11px;
+      object-fit: contain;
+      background: var(--card);
+      border: 1.5px solid var(--primary);
+      padding: 3px;
+    }
     .top-brand-title {
-      font-size: 26px;
-      font-weight: 800;
+      font-size: 25px;
+      font-weight: 900;
       margin: 0;
       letter-spacing: -0.4px;
       color: var(--primary);
     }
+    .live-pill-chip {
+      background: rgba(5, 150, 105, 0.14);
+      color: var(--green);
+      font-size: 11px;
+      font-weight: 800;
+      padding: 5px 10px;
+      border-radius: 999px;
+      border: 1px solid rgba(5, 150, 105, 0.28);
+    }
 
     .user-hero-card {
       margin: 6px 16px 12px;
-      padding: 16px;
-      border-radius: 20px;
-      background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+      padding: 18px;
+      border-radius: 22px;
+      background: linear-gradient(135deg, var(--primary) 0%, var(--primary-dark) 100%);
       color: #ffffff;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      box-shadow: 0 12px 26px var(--primary-soft);
+      box-shadow: 0 14px 28px var(--primary-glow);
+      border: 1px solid rgba(255, 255, 255, 0.18);
     }
     .user-avatar-btn {
-      width: 48px;
-      height: 48px;
+      width: 52px;
+      height: 52px;
       border-radius: 50%;
-      border: 2px solid rgba(255,255,255,0.65);
-      background: rgba(255,255,255,0.18);
-      color: #ffffff;
-      font-weight: 800;
-      font-size: 17px;
+      border: 2.5px solid #ffffff;
+      background: var(--card);
       display: flex;
       align-items: center;
       justify-content: center;
       overflow: hidden;
+      box-shadow: 0 6px 16px rgba(0, 0, 0, 0.25);
+      padding: 0;
     }
-    .user-avatar-btn img { width: 100%; height: 100%; object-fit: cover; }
+    .user-avatar-btn img { width: 100%; height: 100%; object-fit: cover; display: block; }
 
     /* Banner Slider */
     .slider-box {
       margin: 0 16px 12px;
-      border-radius: 18px;
+      border-radius: 20px;
       overflow: hidden;
       background: var(--card);
-      border: 1px solid var(--border);
+      border: 1.5px solid var(--border);
       position: relative;
+      box-shadow: 0 8px 20px rgba(15, 23, 42, 0.05);
     }
     .slider-track {
       display: flex;
@@ -1825,12 +1977,12 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     }
     .slide-frame {
       min-width: 100%;
-      height: 170px;
+      height: 174px;
       display: flex;
       align-items: center;
       justify-content: center;
-      background: var(--card);
-      padding: 6px;
+      background: var(--bg);
+      padding: 8px;
     }
     .slide-frame img {
       max-width: 100%;
@@ -1843,6 +1995,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       justify-content: center;
       gap: 7px;
       padding: 8px 0 10px;
+      background: var(--card);
     }
     .s-dot {
       width: 8px;
@@ -1858,23 +2011,24 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     .activity-ticker {
       margin: 0 16px 12px;
       background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 14px;
+      border: 1.5px solid var(--border);
+      border-radius: 15px;
       padding: 8px 10px;
       display: flex;
       align-items: center;
       gap: 10px;
       overflow: hidden;
+      box-shadow: 0 6px 16px rgba(15, 23, 42, 0.04);
     }
     .ticker-badge {
-      background: var(--primary);
+      background: linear-gradient(135deg, var(--primary), var(--primary-dark));
       color: #ffffff;
       font-size: 10px;
       font-weight: 800;
-      padding: 5px 9px;
+      padding: 5px 10px;
       border-radius: 999px;
       white-space: nowrap;
-      letter-spacing: 0.4px;
+      letter-spacing: 0.45px;
       flex-shrink: 0;
     }
     .ticker-viewport {
@@ -1892,7 +2046,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     }
     .ticker-item {
       font-size: 12.5px;
-      font-weight: 600;
+      font-weight: 700;
       color: var(--text);
     }
 
@@ -1905,41 +2059,46 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     }
     .premium-tile {
       background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 16px;
+      border: 1.5px solid var(--border);
+      border-radius: 18px;
       padding: 13px 10px;
       text-align: center;
       display: flex;
       flex-direction: column;
       align-items: center;
       gap: 6px;
+      box-shadow: 0 6px 16px rgba(15, 23, 42, 0.04);
     }
     .tile-icon-circle {
-      width: 38px;
-      height: 38px;
-      border-radius: 12px;
-      background: var(--primary-soft);
-      color: var(--primary);
+      width: 40px;
+      height: 40px;
+      border-radius: 13px;
+      color: #ffffff;
       display: flex;
       align-items: center;
       justify-content: center;
     }
-    .tile-title { font-size: 13px; font-weight: 700; color: var(--text); }
-    .tile-sub { font-size: 11px; color: var(--muted); font-weight: 600; }
+    .tile-icon-red { background: linear-gradient(135deg, var(--primary), var(--primary-dark)); box-shadow: 0 6px 14px var(--primary-glow); }
+    .tile-icon-green { background: linear-gradient(135deg, var(--green), var(--green-dark)); box-shadow: 0 6px 14px rgba(5, 150, 105, 0.28); }
+    .tile-icon-blue { background: linear-gradient(135deg, var(--blue), var(--blue-dark)); box-shadow: 0 6px 14px rgba(37, 99, 235, 0.28); }
+    .tile-title { font-size: 13px; font-weight: 800; color: var(--text); }
+    .tile-sub { font-size: 11px; color: var(--muted); font-weight: 700; }
 
     /* Announcement Strip */
     .announce-box {
       margin: 0 16px 14px;
-      background: var(--primary-soft);
-      border: 1px solid var(--border);
+      background: var(--card);
+      border: 1.5px solid var(--border);
+      border-left: 4px solid var(--primary);
       border-radius: 14px;
-      padding: 10px 14px;
+      padding: 11px 14px;
       font-size: 12.5px;
-      font-weight: 600;
+      font-weight: 700;
       color: var(--text);
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 9px;
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.03);
     }
 
     /* Category Switcher */
@@ -1948,21 +2107,25 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: 10px;
+      background: var(--card);
+      padding: 6px;
+      border-radius: 16px;
+      border: 1.5px solid var(--border);
     }
     .cat-btn {
-      padding: 12px;
-      border-radius: 14px;
-      border: 1px solid var(--border);
-      background: var(--card);
-      color: var(--text);
+      padding: 11px;
+      border-radius: 12px;
+      border: none;
+      background: transparent;
+      color: var(--muted);
       font-family: 'Outfit', sans-serif;
-      font-weight: 700;
+      font-weight: 800;
       font-size: 14px;
     }
     .cat-btn.active {
-      background: var(--primary);
+      background: linear-gradient(135deg, var(--primary), var(--primary-dark));
       color: #ffffff;
-      border-color: var(--primary);
+      box-shadow: 0 4px 12px var(--primary-glow);
     }
 
     /* Product Cards */
@@ -1970,26 +2133,26 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       margin: 0 16px;
       display: flex;
       flex-direction: column;
-      gap: 14px;
+      gap: 16px;
     }
     .plan-card {
       background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 20px;
+      border: 1.5px solid var(--border);
+      border-radius: 22px;
       padding: 16px;
-      box-shadow: 0 8px 22px rgba(15, 23, 42, 0.04);
+      box-shadow: 0 10px 26px rgba(15, 23, 42, 0.06);
     }
     .plan-top-row {
       display: flex;
       justify-content: space-between;
       align-items: flex-start;
       gap: 10px;
-      margin-bottom: 10px;
+      margin-bottom: 12px;
     }
     .plan-badge {
       font-size: 11px;
-      font-weight: 700;
-      padding: 4px 10px;
+      font-weight: 800;
+      padding: 5px 11px;
       border-radius: 999px;
       background: var(--primary-soft);
       color: var(--primary);
@@ -1997,8 +2160,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     }
     .plan-img-box {
       width: 100%;
-      height: 156px;
-      border-radius: 14px;
+      height: 168px;
+      border-radius: 16px;
       background: var(--bg);
       border: 1px solid var(--border);
       display: flex;
@@ -2021,11 +2184,11 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     .stat-pill {
       background: var(--bg);
       border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 9px 11px;
+      border-radius: 13px;
+      padding: 10px 12px;
     }
-    .stat-pill .k { font-size: 11px; color: var(--muted); font-weight: 600; }
-    .stat-pill .v { font-size: 15px; font-weight: 800; color: var(--text); margin-top: 2px; }
+    .stat-pill .k { font-size: 11px; color: var(--muted); font-weight: 700; }
+    .stat-pill .v { font-size: 15.5px; font-weight: 800; color: var(--text); margin-top: 2px; }
 
     /* =========================================================================
        SUBPAGES & SECTIONS
@@ -2039,25 +2202,29 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       top: 0;
       z-index: 20;
       background: var(--nav-bg);
-      backdrop-filter: blur(10px);
-      border-bottom: 1px solid var(--border);
+      backdrop-filter: blur(12px);
+      border-bottom: 1.5px solid var(--border);
     }
     .back-btn {
-      border: 1px solid var(--border);
+      border: 1.5px solid var(--border);
       background: var(--card);
       color: var(--text);
       border-radius: 11px;
       padding: 8px 12px;
-      font-weight: 700;
+      font-weight: 800;
       font-size: 13px;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
     }
     .section-pad { padding: 14px 16px; }
     .card {
       background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 18px;
+      border: 1.5px solid var(--border);
+      border-radius: 20px;
       padding: 16px;
       margin-bottom: 12px;
+      box-shadow: 0 6px 18px rgba(15, 23, 42, 0.04);
     }
     .preset-grid {
       display: grid;
@@ -2067,17 +2234,18 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     }
     .preset-btn {
       padding: 10px 6px;
-      border-radius: 11px;
-      border: 1px solid var(--border);
+      border-radius: 12px;
+      border: 1.5px solid var(--border);
       background: var(--bg);
       color: var(--text);
-      font-weight: 700;
+      font-weight: 800;
       font-size: 13px;
     }
     .preset-btn.active {
-      background: var(--primary);
+      background: linear-gradient(135deg, var(--primary), var(--primary-dark));
       color: #ffffff;
       border-color: var(--primary);
+      box-shadow: 0 4px 12px var(--primary-glow);
     }
     .upi-apps-grid {
       display: grid;
@@ -2089,13 +2257,16 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       display: flex;
       align-items: center;
       gap: 10px;
-      padding: 11px 12px;
+      padding: 12px;
       border-radius: 14px;
-      border: 1px solid var(--border);
+      border: 1.5px solid var(--border);
       background: var(--bg);
       color: var(--text);
-      font-weight: 700;
+      font-weight: 800;
       font-size: 13px;
+    }
+    .upi-app-btn:hover {
+      border-color: var(--blue);
     }
 
     .qr-loader-box {
@@ -2107,8 +2278,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       gap: 12px;
     }
     .spinner-ring {
-      width: 38px;
-      height: 38px;
+      width: 40px;
+      height: 40px;
       border-radius: 50%;
       border: 4px solid var(--primary-soft);
       border-top-color: var(--primary);
@@ -2118,16 +2289,32 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     .menu-row {
       width: 100%;
       background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 15px;
+      border: 1.5px solid var(--border);
+      border-radius: 16px;
       padding: 14px 16px;
       display: flex;
       align-items: center;
       justify-content: space-between;
       color: var(--text);
-      font-weight: 700;
+      font-weight: 800;
       font-size: 14px;
       margin-bottom: 9px;
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.03);
+    }
+    .menu-row-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .menu-icon-pill {
+      width: 32px;
+      height: 32px;
+      border-radius: 10px;
+      background: var(--primary-soft);
+      color: var(--primary);
+      display: flex;
+      align-items: center;
+      justify-content: center;
     }
 
     .status-badge {
@@ -2137,11 +2324,11 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       font-weight: 800;
     }
     .st-Pending { background: rgba(245, 158, 11, 0.16); color: #d97706; }
-    .st-Approved, .st-Active { background: rgba(22, 163, 74, 0.16); color: #16a34a; }
-    .st-Rejected { background: rgba(220, 38, 38, 0.16); color: #dc2626; }
+    .st-Approved, .st-Active { background: rgba(5, 150, 105, 0.16); color: #059669; }
+    .st-Rejected { background: rgba(230, 0, 35, 0.16); color: #e60023; }
 
     /* =========================================================================
-       FIXED 5-BUTTON BOTTOM NAVIGATION BAR (#main-shell)
+       FIXED 5-BUTTON BOTTOM NAVIGATION BAR WITH MODERN SVG ICONS
        ========================================================================= */
     .bottom-nav {
       position: fixed;
@@ -2150,15 +2337,16 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       transform: translateX(-50%);
       width: 100%;
       max-width: 540px;
-      height: 70px;
+      height: 74px;
       background: var(--nav-bg);
-      backdrop-filter: blur(12px);
-      border-top: 1px solid var(--border);
+      backdrop-filter: blur(14px);
+      border-top: 1.5px solid var(--border);
       display: grid;
       grid-template-columns: repeat(5, 1fr);
       align-items: center;
       z-index: 40;
       padding: 0 6px;
+      box-shadow: 0 -6px 24px rgba(15, 23, 42, 0.06);
     }
     .b-tab {
       border: none;
@@ -2168,23 +2356,39 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 3px;
+      gap: 4px;
       font-size: 11px;
-      font-weight: 700;
+      font-weight: 800;
       height: 100%;
     }
-    .b-tab.active { color: var(--primary); }
+    .b-tab svg {
+      width: 22px;
+      height: 22px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 2.1;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .b-tab.active {
+      color: var(--primary);
+    }
     .b-tab-center {
       position: relative;
-      top: -14px;
-      width: 56px;
-      height: 56px;
+      top: -15px;
+      width: 60px;
+      height: 60px;
       margin: 0 auto;
       border-radius: 50%;
-      background: var(--primary) !important;
+      background: linear-gradient(135deg, var(--primary), var(--primary-dark)) !important;
       color: #ffffff !important;
-      box-shadow: 0 8px 20px var(--primary-soft);
-      border: 3px solid var(--card) !important;
+      box-shadow: 0 10px 22px var(--primary-glow);
+      border: 3.5px solid var(--card) !important;
+    }
+    .b-tab-center svg {
+      width: 22px;
+      height: 22px;
+      stroke: #ffffff;
     }
 
     /* =========================================================================
@@ -2193,8 +2397,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     .modal-backdrop {
       position: fixed;
       inset: 0;
-      background: rgba(15, 23, 42, 0.65);
-      backdrop-filter: blur(5px);
+      background: rgba(10, 14, 26, 0.72);
+      backdrop-filter: blur(6px);
       z-index: 80;
       display: none;
       align-items: center;
@@ -2207,13 +2411,14 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       width: 100%;
       max-width: 420px;
       background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 22px;
+      border: 1.5px solid var(--border);
+      border-radius: 24px;
       padding: 20px;
       max-height: 88vh;
       overflow-y: auto;
       position: relative;
       animation: popIn 0.22s ease-out;
+      box-shadow: 0 24px 50px rgba(0, 0, 0, 0.35);
     }
 
     .modal-close-x {
@@ -2223,7 +2428,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       width: 34px;
       height: 34px;
       border-radius: 50%;
-      border: 1px solid var(--border);
+      border: 1.5px solid var(--border);
       background: var(--bg);
       color: var(--text);
       font-weight: 800;
@@ -2235,21 +2440,21 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
     .promo-banner-tag {
       display: inline-block;
-      background: var(--primary-soft);
-      color: var(--primary);
+      background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+      color: #ffffff;
       font-weight: 800;
       font-size: 12px;
-      padding: 5px 12px;
+      padding: 6px 14px;
       border-radius: 999px;
       margin-bottom: 10px;
     }
 
     .modal-prod-img {
       width: 100%;
-      height: 150px;
+      height: 155px;
       background: var(--bg);
       border: 1px solid var(--border);
-      border-radius: 14px;
+      border-radius: 16px;
       padding: 10px;
       display: flex;
       align-items: center;
@@ -2259,11 +2464,11 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     .modal-prod-img img { max-width: 100%; max-height: 100%; object-fit: contain; }
 
     .done-check-circle {
-      width: 56px;
-      height: 56px;
+      width: 58px;
+      height: 58px;
       border-radius: 50%;
-      background: rgba(22, 163, 74, 0.15);
-      color: #16a34a;
+      background: rgba(5, 150, 105, 0.16);
+      color: #059669;
       font-size: 28px;
       font-weight: 800;
       display: flex;
@@ -2279,15 +2484,15 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       margin-bottom: 14px;
     }
     .pm-type-card {
-      border: 1.5px solid var(--border);
+      border: 2px solid var(--border);
       background: var(--bg);
-      border-radius: 14px;
-      padding: 12px;
+      border-radius: 16px;
+      padding: 14px 10px;
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 6px;
-      font-weight: 700;
+      gap: 8px;
+      font-weight: 800;
       font-size: 13px;
       color: var(--text);
     }
@@ -2295,6 +2500,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       border-color: var(--primary);
       background: var(--primary-soft);
       color: var(--primary);
+      box-shadow: 0 6px 16px var(--primary-soft);
     }
 
     /* Admin Panel */
@@ -2306,7 +2512,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     }
     .admin-table-wrap {
       overflow-x: auto;
-      border: 1px solid var(--border);
+      border: 1.5px solid var(--border);
       border-radius: 14px;
       margin-top: 8px;
     }
@@ -2324,17 +2530,17 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     table.adm-tbl th {
       background: var(--bg);
       color: var(--muted);
-      font-weight: 700;
+      font-weight: 800;
     }
     .btn-sm {
       padding: 6px 10px;
       border-radius: 8px;
       border: none;
-      font-weight: 700;
+      font-weight: 800;
       font-size: 11.5px;
     }
-    .btn-approve { background: #16a34a; color: #fff; }
-    .btn-reject { background: #dc2626; color: #fff; }
+    .btn-approve { background: #059669; color: #fff; }
+    .btn-reject { background: #e60023; color: #fff; }
   </style>
 </head>
 <body>
@@ -2358,11 +2564,11 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     <div class="modal-box" style="max-width: 320px; text-align: center;">
       <div id="submit-spinner-box" class="qr-loader-box" style="padding: 12px;">
         <div class="spinner-ring"></div>
-        <div id="submit-status-text" style="font-weight: 700; font-size: 14px;">Processing...</div>
+        <div id="submit-status-text" style="font-weight: 800; font-size: 14px;">Processing...</div>
       </div>
       <div id="submit-done-box" style="display: none; flex-direction: column; align-items: center; gap: 10px; padding: 12px;">
         <div class="done-check-circle">✓</div>
-        <div id="submit-done-text" style="font-weight: 800; font-size: 15px; color: #16a34a;">Done!</div>
+        <div id="submit-done-text" style="font-weight: 800; font-size: 15px; color: #059669;">Done!</div>
       </div>
     </div>
   </div>
@@ -2372,9 +2578,9 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
        ======================================================================= -->
   <div id="welcome-popup" class="modal-backdrop" style="z-index: 95;">
     <div class="modal-box" style="text-align: center;">
-      <img id="welcome-logo" src="https://ibb.co/Nd1c6KdN" alt="Logo" class="auth-logo" style="margin: 0 auto 10px;" />
+      <img id="welcome-logo" src="/api/img-proxy?url=https%3A%2F%2Fibb.co%2FNd1c6KdN" alt="Logo" class="auth-logo" style="margin: 0 auto 10px;" />
       <h2 id="welcome-title" style="margin: 0 0 10px; font-size: 21px;">Welcome to Kit Kat Rewards</h2>
-      <div style="text-align: left; background: var(--bg); border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; margin-bottom: 16px; font-size: 13.5px;">
+      <div style="text-align: left; background: var(--bg); border: 1.5px solid var(--border); border-radius: 14px; padding: 12px 14px; margin-bottom: 16px; font-size: 13.5px;">
         <div style="margin-bottom: 6px;">• <strong>Minimum Investment:</strong> ₹220</div>
         <div>• <strong>Minimum Withdrawal:</strong> ₹150</div>
       </div>
@@ -2400,11 +2606,11 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         <div class="stat-pill"><div class="k">Total Return</div><div id="pm-total" class="v"></div></div>
         <div class="stat-pill"><div class="k">Duration</div><div id="pm-days" class="v"></div></div>
       </div>
-      <div style="background: var(--primary-soft); border-radius: 12px; padding: 10px 12px; margin-bottom: 14px; font-size: 13px; font-weight: 700; display: flex; justify-content: space-between;">
+      <div style="background: var(--primary-soft); border-radius: 12px; padding: 10px 12px; margin-bottom: 14px; font-size: 13px; font-weight: 800; display: flex; justify-content: space-between;">
         <span>Available Fund</span>
         <span id="pm-avail" style="color: var(--primary);">₹0</span>
       </div>
-      <button class="btn-primary btn-glow" onclick="confirmInvestment()">Confirm Investment</button>
+      <button class="btn-green" onclick="confirmInvestment()">Confirm Investment</button>
     </div>
   </div>
 
@@ -2431,27 +2637,36 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   </div>
 
   <!-- =======================================================================
-       4.6 ADD / EDIT PAYMENT METHOD POPUP (#add-pm-popup)
+       4.6 ADD / EDIT PAYMENT METHOD POPUP (#add-pm-popup) WITH CRISP UPI & BANK LOGOS
        ======================================================================= -->
   <div id="add-pm-popup" class="modal-backdrop">
     <div class="modal-box">
       <button class="modal-close-x" onclick="closePopup('add-pm-popup')">×</button>
-      <h3 style="margin: 0 0 14px; font-size: 18px;">Payment Method</h3>
+      <h3 style="margin: 0 0 14px; font-size: 18px;">Add Payment Method</h3>
       <input type="hidden" id="pm-edit-id" value="" />
 
       <div class="pm-type-grid">
         <button type="button" id="pm-card-upi" class="pm-type-card active" onclick="selectPmType('UPI')">
-          <svg width="26" height="26" viewBox="0 0 24 24" fill="none">
-            <rect x="2" y="4" width="20" height="16" rx="4" stroke="currentColor" stroke-width="2"/>
-            <path d="M7 9l3 6 3-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-            <path d="M16 9v6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          <svg width="56" height="28" viewBox="0 0 120 56" fill="none">
+            <rect x="2" y="2" width="116" height="52" rx="12" fill="#ffffff" stroke="#e2e8f0" stroke-width="2"/>
+            <path d="M22 15h8l-4 17c-.8 3.4 1.1 5.5 4.4 5.5 3.3 0 5.7-2.1 6.5-5.5l4-17h8l-4.2 17.5C43.2 39.2 37.8 43 30.2 43c-7.5 0-11.8-3.8-10.3-10.5L22 15z" fill="#1e293b"/>
+            <path d="M54 15h14.5c6.5 0 10.2 3.5 9 9.2-1.3 5.8-6.4 9.3-13 9.3h-6.6L55.8 42h-7.8L54 15zm7.6 12.4h5.4c2.5 0 4.3-1.2 4.8-3.3.5-2.1-.8-3.2-3.3-3.2h-5.4l-1.5 6.5z" fill="#1e293b"/>
+            <path d="M84 15h8l-6.1 27h-8L84 15z" fill="#1e293b"/>
+            <polygon points="99,14 111,28 96,42" fill="#f97316"/>
+            <polygon points="93,14 105,28 90,42" fill="#16a34a"/>
           </svg>
           <span>Add UPI</span>
         </button>
+
         <button type="button" id="pm-card-bank" class="pm-type-card" onclick="selectPmType('BANK')">
-          <svg width="26" height="26" viewBox="0 0 24 24" fill="none">
-            <path d="M3 9l9-5 9 5H3z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
-            <path d="M5 10v8M10 10v8M14 10v8M19 10v8M2 20h20" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          <svg width="56" height="28" viewBox="0 0 120 56" fill="none">
+            <rect x="2" y="2" width="116" height="52" rx="12" fill="#eff6ff" stroke="#bfdbfe" stroke-width="2"/>
+            <path d="M60 11L36 23h48L60 11z" fill="#2563eb"/>
+            <rect x="42" y="25" width="5" height="14" rx="1.5" fill="#1d4ed8"/>
+            <rect x="52" y="25" width="5" height="14" rx="1.5" fill="#1d4ed8"/>
+            <rect x="63" y="25" width="5" height="14" rx="1.5" fill="#1d4ed8"/>
+            <rect x="73" y="25" width="5" height="14" rx="1.5" fill="#1d4ed8"/>
+            <rect x="34" y="40" width="52" height="4" rx="2" fill="#1e3a8a"/>
           </svg>
           <span>Add Bank Account</span>
         </button>
@@ -2485,7 +2700,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
       <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px;">
         <button type="button" class="btn-secondary" onclick="closePopup('add-pm-popup')">Cancel</button>
-        <button type="button" class="btn-primary" onclick="savePaymentMethodForm()">Submit</button>
+        <button type="button" class="btn-green" onclick="savePaymentMethodForm()">Submit</button>
       </div>
     </div>
   </div>
@@ -2507,7 +2722,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       </div>
       <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px;">
         <button type="button" class="btn-secondary" onclick="closePopup('admin-auth-popup')">Cancel</button>
-        <button type="button" class="btn-primary" onclick="submitAdminLogin()">Login</button>
+        <button type="button" class="btn-blue" onclick="submitAdminLogin()">Login</button>
       </div>
     </div>
   </div>
@@ -2515,15 +2730,15 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   <!-- =======================================================================
        5A. AUTHENTICATION SCREEN (#auth-screen)
        ======================================================================= -->
-  <div id="auth-screen" style="background-image: url('https://ibb.co/DggJRs03');">
+  <div id="auth-screen" style="background-image: url('/api/img-proxy?url=https%3A%2F%2Fibb.co%2FDggJRs03');">
     <div class="auth-scrim"></div>
     <div class="orb orb-1"></div>
     <div class="orb orb-2"></div>
 
     <div class="auth-card">
       <div class="auth-brand">
-        <img id="auth-logo" src="https://ibb.co/Nd1c6KdN" alt="Kit Kat Rewards" class="auth-logo" />
-        <h1 id="auth-brand-title" style="margin: 0; font-size: 24px; font-weight: 800;">Kit Kat Rewards</h1>
+        <img id="auth-logo" src="/api/img-proxy?url=https%3A%2F%2Fibb.co%2FNd1c6KdN" alt="Kit Kat Rewards" class="auth-logo" />
+        <h1 id="auth-brand-title" style="margin: 0; font-size: 25px; font-weight: 900;">Kit Kat Rewards</h1>
       </div>
 
       <div class="auth-tabs">
@@ -2531,7 +2746,6 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         <button type="button" id="tab-login" class="auth-tab-btn" onclick="setAuthMode('login')">Login</button>
       </div>
 
-      <!-- Register Form -->
       <div id="auth-register-form">
         <div class="field-group">
           <label class="field-label">Mobile Number</label>
@@ -2556,7 +2770,6 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         <button type="button" class="btn-primary btn-glow" onclick="submitRegister()">Register</button>
       </div>
 
-      <!-- Login Form -->
       <div id="auth-login-form" style="display: none;">
         <div class="field-group">
           <label class="field-label">Mobile Number</label>
@@ -2574,7 +2787,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       </div>
 
       <div style="margin-top: 16px; text-align: center;">
-        <button type="button" style="background: none; border: none; color: var(--primary); font-weight: 700; font-size: 13px;" onclick="openPopup('admin-auth-popup')">
+        <button type="button" style="background: none; border: none; color: var(--blue); font-weight: 800; font-size: 13px;" onclick="openPopup('admin-auth-popup')">
           Admin Sign In
         </button>
       </div>
@@ -2589,27 +2802,29 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     <!-- ================= HOME TAB (#page-home) ================= -->
     <div id="page-home" class="page-view">
       <div class="top-brand-banner">
-        <h1 id="home-brand-title" class="top-brand-title">Kit Kat Rewards</h1>
+        <div class="top-brand-left">
+          <img id="home-top-logo" src="/api/img-proxy?url=https%3A%2F%2Fibb.co%2FNd1c6KdN" alt="Logo" class="top-brand-mini-logo" />
+          <h1 id="home-brand-title" class="top-brand-title">Kit Kat Rewards</h1>
+        </div>
+        <span class="live-pill-chip">● LIVE</span>
       </div>
 
       <div class="user-hero-card">
         <div>
-          <div id="home-username" style="font-size: 17px; font-weight: 800;">Member</div>
-          <div style="font-size: 12px; opacity: 0.9; margin-top: 3px;">Available Fund</div>
-          <div id="home-avail-fund" style="font-size: 22px; font-weight: 800; margin-top: 1px;">₹0</div>
+          <div id="home-username" style="font-size: 18px; font-weight: 800;">Member</div>
+          <div style="font-size: 12px; opacity: 0.9; margin-top: 4px;">Available Fund</div>
+          <div id="home-avail-fund" style="font-size: 25px; font-weight: 900; margin-top: 1px;">₹0</div>
         </div>
         <button type="button" class="user-avatar-btn" onclick="goTab('profile')" title="Profile">
-          <span id="home-avatar-text">KK</span>
+          <img id="home-avatar-img" src="" alt="Avatar" />
         </button>
       </div>
 
-      <!-- 4-Image Banner Slider -->
       <div class="slider-box">
         <div id="hero-slider-track" class="slider-track"></div>
         <div id="hero-slider-dots" class="slider-dots"></div>
       </div>
 
-      <!-- Horizontal Live Purchase Activity Bar -->
       <div class="activity-ticker">
         <span id="ticker-badge" class="ticker-badge">LIVE PURCHASES</span>
         <div class="ticker-viewport">
@@ -2617,38 +2832,46 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         </div>
       </div>
 
-      <!-- 3 Quick Action Tiles -->
       <div class="quick-tiles">
         <button type="button" class="premium-tile" onclick="openSubpage('page-withdraw')">
-          <div class="tile-icon-circle">₹</div>
+          <div class="tile-icon-circle tile-icon-red">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 19V5M5 12l7-7 7 7"/>
+            </svg>
+          </div>
           <div class="tile-title">Withdrawal</div>
           <div class="tile-sub">Min ₹150</div>
         </button>
         <button type="button" class="premium-tile" onclick="openSubpage('page-recharge')">
-          <div class="tile-icon-circle">+</div>
+          <div class="tile-icon-circle tile-icon-green">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 5v14M5 12h14"/>
+            </svg>
+          </div>
           <div class="tile-title">Deposit</div>
           <div class="tile-sub">Min ₹220</div>
         </button>
         <button type="button" class="premium-tile" onclick="openSubpage('page-support')">
-          <div class="tile-icon-circle">◉</div>
+          <div class="tile-icon-circle tile-icon-blue">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+            </svg>
+          </div>
           <div class="tile-title">Online (<span id="tile-online-count">1482</span>)</div>
           <div class="tile-sub">Support</div>
         </button>
       </div>
 
-      <!-- Announcement Strip -->
       <div class="announce-box">
-        <span>📢</span>
+        <span style="color: var(--primary); font-size: 16px;">⚡</span>
         <span id="home-announcement">Welcome to Kit Kat Rewards!</span>
       </div>
 
-      <!-- Product Category Switcher -->
       <div class="cat-switch">
         <button type="button" id="cat-btn-normal" class="cat-btn active" onclick="selectPlanCat('normal')">Normal Product</button>
         <button type="button" id="cat-btn-vip" class="cat-btn" onclick="selectPlanCat('vip')">VIP Product</button>
       </div>
 
-      <!-- Product Cards -->
       <div id="plans-container" class="plans-list"></div>
     </div>
 
@@ -2660,10 +2883,10 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       <div class="section-pad">
         <div class="card" style="display: flex; justify-content: space-between; align-items: center;">
           <div>
-            <div style="font-size: 12px; color: var(--muted); font-weight: 700;">LIVE SYSTEM CLOCK</div>
-            <div id="live-clock" style="font-size: 20px; font-weight: 800; margin-top: 2px;">00:00:00</div>
+            <div style="font-size: 11.5px; color: var(--muted); font-weight: 800;">LIVE SYSTEM CLOCK</div>
+            <div id="live-clock" style="font-size: 21px; font-weight: 900; margin-top: 2px;">00:00:00</div>
           </div>
-          <span class="status-badge st-Active">Accrual Active</span>
+          <span class="status-badge st-Active">● Accrual Active</span>
         </div>
 
         <div class="plan-stats" style="margin-bottom: 14px;">
@@ -2673,8 +2896,13 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           </div>
           <div class="stat-pill">
             <div class="k">Total Investment</div>
-            <div id="inc-total-invested" class="v">₹0</div>
+            <div id="inc-total-invested" class="v" style="color: var(--blue);">₹0</div>
           </div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px;">
+          <button type="button" class="btn-green" onclick="openSubpage('page-recharge')">+ Deposit Funds</button>
+          <button type="button" class="btn-blue" onclick="openSubpage('page-withdraw')">Withdraw Income</button>
         </div>
 
         <h3 style="margin: 0 0 10px; font-size: 16px;">Purchased Plans</h3>
@@ -2691,7 +2919,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         <div class="plan-stats" style="margin-bottom: 14px;">
           <div class="stat-pill">
             <div class="k">Task Completed</div>
-            <div id="task-done-count" class="v">0 / 5</div>
+            <div id="task-done-count" class="v" style="color: var(--blue);">0 / 5</div>
           </div>
           <div class="stat-pill">
             <div class="k">Earning (₹)</div>
@@ -2710,10 +2938,10 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       </div>
       <div class="section-pad">
         <div class="card" style="text-align: center;">
-          <div id="td-reward-badge" class="promo-banner-tag" style="font-size: 15px;">+₹10</div>
+          <div id="td-reward-badge" class="promo-banner-tag" style="font-size: 15px; background: linear-gradient(135deg, var(--green), var(--green-dark));">+₹10</div>
           <p id="td-desc" style="color: var(--muted); font-size: 13.5px; margin: 6px 0 18px;"></p>
           <h3 style="margin: 0 0 16px; font-size: 20px; font-weight: 800;">Click on the Complete Task button.</h3>
-          <button type="button" id="td-complete-btn" class="btn-primary btn-glow" onclick="completeCurrentTask()">Complete Task</button>
+          <button type="button" id="td-complete-btn" class="btn-green" onclick="completeCurrentTask()">Complete Task</button>
         </div>
       </div>
     </div>
@@ -2727,20 +2955,20 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         <div class="card">
           <div style="display: flex; justify-content: space-between; margin-bottom: 10px;">
             <div>
-              <div style="font-size: 12px; color: var(--muted); font-weight: 700;">REFERRED USERS</div>
-              <div id="ref-count" style="font-size: 22px; font-weight: 800;">0</div>
+              <div style="font-size: 11.5px; color: var(--muted); font-weight: 800;">REFERRED USERS</div>
+              <div id="ref-count" style="font-size: 23px; font-weight: 900; color: var(--blue);">0</div>
             </div>
             <div style="text-align: right;">
-              <div style="font-size: 12px; color: var(--muted); font-weight: 700;">COMMISSION</div>
-              <div id="ref-comm-pct" style="font-size: 22px; font-weight: 800; color: var(--green);">5%</div>
+              <div style="font-size: 11.5px; color: var(--muted); font-weight: 800;">COMMISSION</div>
+              <div id="ref-comm-pct" style="font-size: 23px; font-weight: 900; color: var(--green);">5%</div>
             </div>
           </div>
 
           <div style="font-size: 12.5px; font-weight: 700; margin-bottom: 6px;">
             Milestone Progress: <span id="ref-milestone-text">0 / 10</span> (Bonus ₹100)
           </div>
-          <div style="height: 10px; background: var(--bg); border-radius: 999px; overflow: hidden; border: 1px solid var(--border); margin-bottom: 14px;">
-            <div id="ref-milestone-bar" style="height: 100%; width: 0%; background: var(--primary); transition: width 0.3s ease;"></div>
+          <div style="height: 11px; background: var(--bg); border-radius: 999px; overflow: hidden; border: 1px solid var(--border); margin-bottom: 14px;">
+            <div id="ref-milestone-bar" style="height: 100%; width: 0%; background: linear-gradient(90deg, var(--primary), var(--green)); transition: width 0.3s ease;"></div>
           </div>
 
           <div class="field-group">
@@ -2753,8 +2981,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           </div>
 
           <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
-            <button type="button" class="btn-secondary" onclick="copyInvite(false)">Copy Code</button>
-            <button type="button" class="btn-primary" onclick="copyInvite(true)">Copy Link</button>
+            <button type="button" class="btn-blue" onclick="copyInvite(false)">Copy Code</button>
+            <button type="button" class="btn-green" onclick="copyInvite(true)">Copy Link</button>
           </div>
         </div>
 
@@ -2774,8 +3002,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       <div class="section-pad">
         <div class="card" style="display: flex; align-items: center; justify-content: space-between;">
           <div style="display: flex; align-items: center; gap: 12px;">
-            <div class="user-avatar-btn" style="background: var(--primary-soft); color: var(--primary); border-color: var(--primary);">
-              <span id="prof-avatar-text">KK</span>
+            <div class="user-avatar-btn" style="border-color: var(--primary);">
+              <img id="prof-avatar-img" src="" alt="User Avatar" />
             </div>
             <div>
               <div id="prof-username" style="font-size: 17px; font-weight: 800;">Member</div>
@@ -2788,7 +3016,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         <div class="plan-stats" style="margin-bottom: 10px;">
           <div class="stat-pill">
             <div class="k">Available Fund</div>
-            <div id="prof-avail" class="v">₹0</div>
+            <div id="prof-avail" class="v" style="color: var(--blue);">₹0</div>
           </div>
           <div class="stat-pill">
             <div class="k">Income</div>
@@ -2797,27 +3025,51 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         </div>
 
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px;">
-          <button type="button" class="btn-secondary" onclick="openSubpage('page-withdraw')">Withdrawal</button>
-          <button type="button" class="btn-primary" onclick="openSubpage('page-recharge')">Recharge</button>
+          <button type="button" class="btn-blue" onclick="openSubpage('page-withdraw')">Withdrawal</button>
+          <button type="button" class="btn-green" onclick="openSubpage('page-recharge')">Recharge</button>
         </div>
 
         <button type="button" class="menu-row" onclick="openSubpage('page-rec-history')">
-          <span>Recharge History</span><span>›</span>
+          <span class="menu-row-left">
+            <span class="menu-icon-pill" style="background: rgba(5,150,105,0.14); color: var(--green);">↓</span>
+            <span>Recharge History</span>
+          </span>
+          <span>›</span>
         </button>
         <button type="button" class="menu-row" onclick="openSubpage('page-wd-history')">
-          <span>Withdrawal History</span><span>›</span>
+          <span class="menu-row-left">
+            <span class="menu-icon-pill" style="background: rgba(37,99,235,0.14); color: var(--blue);">↑</span>
+            <span>Withdrawal History</span>
+          </span>
+          <span>›</span>
         </button>
         <button type="button" class="menu-row" onclick="openSubpage('page-support')">
-          <span>Support</span><span>›</span>
+          <span class="menu-row-left">
+            <span class="menu-icon-pill">💬</span>
+            <span>Support</span>
+          </span>
+          <span>›</span>
         </button>
         <button type="button" class="menu-row" onclick="openSubpage('page-bonus')">
-          <span>Daily Bonus</span><span>›</span>
+          <span class="menu-row-left">
+            <span class="menu-icon-pill" style="background: rgba(245,158,11,0.16); color: #d97706;">★</span>
+            <span>Daily Bonus</span>
+          </span>
+          <span>›</span>
         </button>
         <button type="button" class="menu-row" onclick="openSubpage('page-gift')">
-          <span>Gift Codes</span><span>›</span>
+          <span class="menu-row-left">
+            <span class="menu-icon-pill">🎁</span>
+            <span>Gift Codes</span>
+          </span>
+          <span>›</span>
         </button>
-        <button type="button" class="menu-row" style="color: #dc2626;" onclick="logoutNow()">
-          <span>Logout</span><span>›</span>
+        <button type="button" class="menu-row" style="color: var(--primary);" onclick="logoutNow()">
+          <span class="menu-row-left">
+            <span class="menu-icon-pill">⎋</span>
+            <span>Logout</span>
+          </span>
+          <span>›</span>
         </button>
       </div>
     </div>
@@ -2832,7 +3084,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         <div class="user-hero-card" style="margin: 0 0 12px;">
           <div>
             <div style="font-size: 12px; opacity: 0.9;">Available Fund Balance</div>
-            <div id="rec-avail-bal" style="font-size: 22px; font-weight: 800;">₹0</div>
+            <div id="rec-avail-bal" style="font-size: 24px; font-weight: 900;">₹0</div>
             <div style="font-size: 11.5px; opacity: 0.9; margin-top: 4px;">Payee: <span id="rec-payee-name">Kit Kat Rewards</span> • Min Deposit: ₹<span id="rec-min-dep">220</span></div>
           </div>
         </div>
@@ -2847,35 +3099,33 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           </div>
           <input id="rec-amt-inp" type="number" min="220" class="inp" value="220" placeholder="Min ₹220" />
 
-          <!-- 4 Direct UPI App Buttons with Custom SVG Logos -->
           <div style="margin-top: 14px;">
             <div class="field-label">Pay Directly via UPI App</div>
             <div class="upi-apps-grid">
               <button type="button" class="upi-app-btn" onclick="launchUpiApp('Google Pay')">
-                <svg width="22" height="22" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#4285F4"/><path d="M16.5 12.2h-4.3v2.1h2.4c-.2 1-1.1 1.7-2.4 1.7a3.8 3.8 0 0 1 0-7.6c1 0 1.8.4 2.4.9l1.5-1.5A5.9 5.9 0 1 0 12.2 18c3.3 0 5.5-2.3 5.5-5.8z" fill="#fff"/></svg>
+                <svg width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#4285F4"/><path d="M16.5 12.2h-4.3v2.1h2.4c-.2 1-1.1 1.7-2.4 1.7a3.8 3.8 0 0 1 0-7.6c1 0 1.8.4 2.4.9l1.5-1.5A5.9 5.9 0 1 0 12.2 18c3.3 0 5.5-2.3 5.5-5.8z" fill="#fff"/></svg>
                 <span>Google Pay</span>
               </button>
               <button type="button" class="upi-app-btn" onclick="launchUpiApp('PhonePe')">
-                <svg width="22" height="22" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#5f259f"/><path d="M14.5 7h-3a2.5 2.5 0 0 0-2.5 2.5V17h2v-3.5h2.5A2.5 2.5 0 0 0 17 11V9.5A2.5 2.5 0 0 0 14.5 7zm.5 4a.5.5 0 0 1-.5.5H11v-2h3.5a.5.5 0 0 1 .5.5V11z" fill="#fff"/></svg>
+                <svg width="24" height="24" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#5f259f"/><path d="M14.5 7h-3a2.5 2.5 0 0 0-2.5 2.5V17h2v-3.5h2.5A2.5 2.5 0 0 0 17 11V9.5A2.5 2.5 0 0 0 14.5 7zm.5 4a.5.5 0 0 1-.5.5H11v-2h3.5a.5.5 0 0 1 .5.5V11z" fill="#fff"/></svg>
                 <span>PhonePe</span>
               </button>
               <button type="button" class="upi-app-btn" onclick="launchUpiApp('Paytm')">
-                <svg width="22" height="22" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#002970"/><path d="M5 10h6v2H8v5H6v-5H5v-2zm8 0h6v2h-2v5h-2v-5h-2v-2z" fill="#00baf2"/></svg>
+                <svg width="24" height="24" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#002970"/><path d="M5 10h6v2H8v5H6v-5H5v-2zm8 0h6v2h-2v5h-2v-5h-2v-2z" fill="#00baf2"/></svg>
                 <span>Paytm</span>
               </button>
               <button type="button" class="upi-app-btn" onclick="launchUpiApp('BHIM UPI')">
-                <svg width="22" height="22" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#f97316"/><path d="M7 6l6 6-6 6V6zm6 0l6 6-6 6V6z" fill="#16a34a"/></svg>
+                <svg width="24" height="24" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#f97316"/><path d="M7 6l6 6-6 6V6zm6 0l6 6-6 6V6z" fill="#16a34a"/></svg>
                 <span>BHIM UPI</span>
               </button>
             </div>
           </div>
 
-          <button type="button" class="btn-primary btn-glow" style="margin-top: 14px;" onclick="generateQrStep()">
+          <button type="button" class="btn-green" style="margin-top: 14px;" onclick="generateQrStep()">
             Add Fund by QR Code
           </button>
         </div>
 
-        <!-- QR Loading Card (#qr-wait-card) -->
         <div id="qr-wait-card" class="card" style="display: none;">
           <div class="qr-loader-box">
             <div class="spinner-ring"></div>
@@ -2884,7 +3134,6 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           </div>
         </div>
 
-        <!-- QR Ready Card (#qr-ready-card) -->
         <div id="qr-ready-card" class="card" style="display: none; text-align: center;">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
             <span style="font-weight: 800; font-size: 15px;">Scan & Pay UPI QR</span>
@@ -2893,9 +3142,9 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           <div style="font-size: 13px; color: var(--muted); margin-bottom: 10px;">
             Payee: <strong id="qr-payee-lbl">Kit Kat Rewards</strong> • UPI: <strong id="qr-upi-lbl">kitkat.pay@upi</strong> • Amount: <strong id="qr-amt-lbl" style="color: var(--primary);">₹220</strong>
           </div>
-          <img id="qr-img-el" src="" alt="Payment QR Code" style="width: 190px; height: 190px; border-radius: 14px; border: 1px solid var(--border); padding: 6px; background: #fff;" />
+          <img id="qr-img-el" src="" alt="Payment QR Code" style="width: 195px; height: 195px; border-radius: 14px; border: 1.5px solid var(--border); padding: 6px; background: #fff;" />
           <div style="margin: 10px 0 14px;">
-            <button type="button" class="btn-secondary" style="width: auto; padding: 8px 14px; font-size: 12.5px;" onclick="generateQrStep()">
+            <button type="button" class="btn-blue" style="width: auto; padding: 9px 16px; font-size: 12.5px;" onclick="generateQrStep()">
               Generate Another QR Code
             </button>
           </div>
@@ -2903,7 +3152,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           <div style="text-align: left;">
             <label class="field-label">12-digit UTR / Reference ID</label>
             <input id="rec-utr-inp" class="inp" placeholder="Enter 12-digit UTR Number" style="margin-bottom: 10px;" />
-            <button type="button" class="btn-primary" onclick="submitPaymentUtr()">Submit</button>
+            <button type="button" class="btn-green" onclick="submitPaymentUtr()">Submit</button>
           </div>
         </div>
       </div>
@@ -2919,7 +3168,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         <div class="user-hero-card" style="margin: 0 0 12px;">
           <div>
             <div style="font-size: 12px; opacity: 0.9;">Available Income Balance</div>
-            <div id="wd-inc-bal" style="font-size: 22px; font-weight: 800;">₹0</div>
+            <div id="wd-inc-bal" style="font-size: 24px; font-weight: 900;">₹0</div>
             <div style="font-size: 11.5px; opacity: 0.9; margin-top: 4px;">Minimum Withdrawal: ₹<span id="wd-min-lbl">150</span></div>
           </div>
         </div>
@@ -2927,7 +3176,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         <div class="card">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
             <span style="font-weight: 800; font-size: 15px;">Payment Method</span>
-            <button type="button" class="back-btn" onclick="openAddPaymentPopup()">+ Add Payment Method</button>
+            <button type="button" class="btn-blue" style="width: auto; padding: 7px 12px; font-size: 12px; border-radius: 10px;" onclick="openAddPaymentPopup()">+ Add Payment Method</button>
           </div>
           <div id="wd-methods-list"></div>
         </div>
@@ -2964,7 +3213,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       <div class="section-pad">
         <div class="plan-stats" style="margin-bottom: 12px;">
           <div class="stat-pill"><div class="k">Total Approved</div><div id="rech-approved-sum" class="v" style="color: var(--green);">₹0</div></div>
-          <div class="stat-pill"><div class="k">Total Requests</div><div id="rech-req-count" class="v">0</div></div>
+          <div class="stat-pill"><div class="k">Total Requests</div><div id="rech-req-count" class="v" style="color: var(--blue);">0</div></div>
         </div>
         <div id="rech-list-box"></div>
       </div>
@@ -2979,7 +3228,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       <div class="section-pad">
         <div class="plan-stats" style="margin-bottom: 12px;">
           <div class="stat-pill"><div class="k">Total Withdrawn</div><div id="wdh-approved-sum" class="v" style="color: var(--green);">₹0</div></div>
-          <div class="stat-pill"><div class="k">Total Requests</div><div id="wdh-req-count" class="v">0</div></div>
+          <div class="stat-pill"><div class="k">Total Requests</div><div id="wdh-req-count" class="v" style="color: var(--blue);">0</div></div>
         </div>
         <div id="wdh-list-box"></div>
       </div>
@@ -2995,7 +3244,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         <div class="card" style="text-align: center;">
           <h3 style="margin: 0 0 8px;">Need Assistance?</h3>
           <p style="font-size: 13px; color: var(--muted); margin: 0 0 16px;">Connect with our official Telegram support desk for deposit or withdrawal help.</p>
-          <a id="support-tg-link" href="https://t.me" target="_blank" rel="noopener" class="btn-primary" style="display: block; text-decoration: none;">Chat Support</a>
+          <a id="support-tg-link" href="https://t.me" target="_blank" rel="noopener" class="btn-blue" style="display: block; text-decoration: none;">Chat Support</a>
         </div>
       </div>
     </div>
@@ -3008,9 +3257,9 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       </div>
       <div class="section-pad">
         <div class="card" style="text-align: center;">
-          <img id="bonus-banner-img" src="https://ibb.co/3mRr9kRb" alt="Daily Bonus" style="width: 100%; max-height: 150px; object-fit: contain; border-radius: 14px; margin-bottom: 12px;" />
+          <img id="bonus-banner-img" src="/api/img-proxy?url=https%3A%2F%2Fibb.co%2F3mRr9kRb" alt="Daily Bonus" style="width: 100%; max-height: 150px; object-fit: contain; border-radius: 14px; margin-bottom: 12px;" />
           <h3 id="bonus-amt-heading" style="margin: 0 0 12px;">Claim Daily Bonus (+₹15)</h3>
-          <button type="button" class="btn-primary btn-glow" onclick="doDailyClaim()">Claim Today Bonus</button>
+          <button type="button" class="btn-green" onclick="doDailyClaim()">Claim Today Bonus</button>
         </div>
         <div class="card">
           <h4 style="margin: 0 0 10px;">Claim History</h4>
@@ -3029,8 +3278,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         <div class="card">
           <label class="field-label">Enter Gift Code</label>
           <input id="gift-code-inp" class="inp" placeholder="e.g. KITKAT20" style="margin-bottom: 10px;" />
-          <button type="button" class="btn-primary" onclick="doGiftClaim()">Submit</button>
-          <a id="gift-channel-link" href="https://t.me" target="_blank" rel="noopener" class="btn-secondary" style="display: block; text-align: center; text-decoration: none; margin-top: 10px;">
+          <button type="button" class="btn-green" onclick="doGiftClaim()">Submit</button>
+          <a id="gift-channel-link" href="https://t.me" target="_blank" rel="noopener" class="btn-blue" style="display: block; text-align: center; text-decoration: none; margin-top: 10px;">
             Join Gift Code Channel
           </a>
         </div>
@@ -3054,7 +3303,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             <label class="field-label">Display Username</label>
             <input id="set-username-inp" class="inp" placeholder="New Username" />
           </div>
-          <button type="button" class="btn-primary" onclick="saveUsernameOnly()">Save Username</button>
+          <button type="button" class="btn-blue" onclick="saveUsernameOnly()">Save Username</button>
         </div>
 
         <div class="card">
@@ -3072,26 +3321,26 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       </div>
     </div>
 
-    <!-- Fixed 5-Button Bottom Navigation Bar -->
+    <!-- Fixed 5-Button Bottom Navigation Bar with Crisp SVG Icons -->
     <nav class="bottom-nav">
       <button type="button" id="bnav-home" class="b-tab active" onclick="goTab('home')">
-        <span>⌂</span>
+        <svg viewBox="0 0 24 24"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/></svg>
         <span>Home</span>
       </button>
       <button type="button" id="bnav-income" class="b-tab" onclick="goTab('income')">
-        <span>📈</span>
+        <svg viewBox="0 0 24 24"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>
         <span>Income</span>
       </button>
       <button type="button" id="bnav-task" class="b-tab b-tab-center" onclick="goTab('task')">
-        <span>★</span>
+        <svg viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
         <span style="font-size: 10px;">Task</span>
       </button>
       <button type="button" id="bnav-refer" class="b-tab" onclick="goTab('refer')">
-        <span>👥</span>
+        <svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
         <span>Refer</span>
       </button>
       <button type="button" id="bnav-profile" class="b-tab" onclick="goTab('profile')">
-        <span>👤</span>
+        <svg viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
         <span>Profile</span>
       </button>
     </nav>
@@ -3106,7 +3355,6 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       <button type="button" class="back-btn" onclick="closeAdminPanel()">← Back to App</button>
     </div>
 
-    <!-- Theme, Site & Payment Settings Card -->
     <div class="card">
       <h3 style="margin: 0 0 12px;">Theme, Site & Payment Settings</h3>
       <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px;">
@@ -3157,16 +3405,14 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           <input id="adm-gift-url" class="inp" />
         </div>
       </div>
-      <button type="button" class="btn-primary" style="max-width: 220px;" onclick="adminSaveAll()">Submit</button>
+      <button type="button" class="btn-green" style="max-width: 220px;" onclick="adminSaveAll()">Submit</button>
     </div>
 
-    <!-- 5-Task Telegram Bot & Reward Manager -->
     <div class="card">
       <h3 style="margin: 0 0 12px;">5-Task Telegram Bot & Reward Manager</h3>
       <div id="adm-tasks-list"></div>
     </div>
 
-    <!-- Product / Plan Manager -->
     <div class="card">
       <h3 style="margin: 0 0 12px;">Product / Plan Manager</h3>
       <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px;">
@@ -3206,10 +3452,9 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           <input id="adm-plan-days" type="number" class="inp" value="30" />
         </div>
       </div>
-      <button type="button" class="btn-primary" style="max-width: 220px;" onclick="adminCreatePlan()">Submit</button>
+      <button type="button" class="btn-blue" style="max-width: 220px;" onclick="adminCreatePlan()">Submit</button>
     </div>
 
-    <!-- Gift Code Manager -->
     <div class="card">
       <h3 style="margin: 0 0 12px;">Gift Code Manager</h3>
       <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; align-items: end;">
@@ -3221,11 +3466,10 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           <label class="field-label">Amount ₹</label>
           <input id="adm-gift-amt" type="number" class="inp" placeholder="100" />
         </div>
-        <button type="button" class="btn-primary" onclick="adminCreateGift()">Submit</button>
+        <button type="button" class="btn-green" onclick="adminCreateGift()">Submit</button>
       </div>
     </div>
 
-    <!-- Recharge Approval Table -->
     <div class="card">
       <h3 style="margin: 0 0 8px;">Recharge Approval Table</h3>
       <div class="admin-table-wrap">
@@ -3238,7 +3482,6 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       </div>
     </div>
 
-    <!-- Withdrawal Approval Table -->
     <div class="card">
       <h3 style="margin: 0 0 8px;">Withdrawal Approval Table</h3>
       <div class="admin-table-wrap">
@@ -3251,7 +3494,6 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       </div>
     </div>
 
-    <!-- Registered Users Table -->
     <div class="card">
       <h3 style="margin: 0 0 8px;">Registered Users Table</h3>
       <div class="admin-table-wrap">
@@ -3293,6 +3535,61 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       randomPopupTimer: null,
       welcomeShownThisSession: false,
     };
+
+    function resolveImgUrl(url) {
+      const u = (url || "").trim();
+      if (!u) return "";
+      if (u.includes("ibb.co/") && !u.includes("i.ibb.co/")) {
+        return "/api/img-proxy?url=" + encodeURIComponent(u);
+      }
+      return u;
+    }
+
+    function generateUserAvatarDataUri(seedStr) {
+      const str = String(seedStr || "KKR");
+      let hash = 0;
+      for (let i = 0; i < str.length; i++) {
+        hash = str.charCodeAt(i) + ((hash << 5) - hash);
+      }
+      const palettes = [
+        ["#e60023", "#ff758f", "#ffe5ec"],
+        ["#2563eb", "#60a5fa", "#dbeafe"],
+        ["#059669", "#34d399", "#d1fae5"],
+        ["#7c3aed", "#a78bfa", "#ede9fe"],
+        ["#ea580c", "#fb923c", "#ffedd5"],
+        ["#0891b2", "#22d3ee", "#cffafe"],
+      ];
+      const pal = palettes[Math.abs(hash) % palettes.length];
+      const hairStyle = Math.abs(hash >> 2) % 3;
+      const glasses = Math.abs(hash >> 4) % 2 === 1;
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+        <defs>
+          <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="${pal[0]}"/>
+            <stop offset="100%" stop-color="${pal[1]}"/>
+          </linearGradient>
+        </defs>
+        <rect width="100" height="100" rx="50" fill="url(#bg)"/>
+        <circle cx="50" cy="86" r="28" fill="${pal[2]}"/>
+        <circle cx="50" cy="43" r="19" fill="#fde68a"/>
+        ${
+          hairStyle === 0
+            ? '<path d="M31 41c0-13 8-21 19-21s19 8 19 21c-5-6-12-8-19-8s-14 2-19 8z" fill="#1e293b"/>'
+            : hairStyle === 1
+            ? '<circle cx="50" cy="24" r="10" fill="#1e293b"/><path d="M31 40c0-12 8-19 19-19s19 7 19 19z" fill="#1e293b"/>'
+            : '<path d="M30 43c0-14 9-23 20-23s20 9 20 23l-4-6c-4-4-10-6-16-6s-12 2-16 6l-4 6z" fill="#0f172a"/>'
+        }
+        <circle cx="43" cy="43" r="2.4" fill="#0f172a"/>
+        <circle cx="57" cy="43" r="2.4" fill="#0f172a"/>
+        ${
+          glasses
+            ? '<rect x="37" y="39" width="11" height="8" rx="2" fill="none" stroke="#0f172a" stroke-width="1.8"/><rect x="52" y="39" width="11" height="8" rx="2" fill="none" stroke="#0f172a" stroke-width="1.8"/><line x1="48" y1="43" x2="52" y2="43" stroke="#0f172a" stroke-width="1.8"/>'
+            : ""
+        }
+        <path d="M44 51c2.2 2.5 9.8 2.5 12 0" fill="none" stroke="#b45309" stroke-width="2.2" stroke-linecap="round"/>
+      </svg>`;
+      return "data:image/svg+xml;utf8," + encodeURIComponent(svg);
+    }
 
     function fmtMoney(val) {
       const cur = (APP_STATE.config && APP_STATE.config.currency) || "₹";
@@ -3441,7 +3738,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         if (!APP_STATE.user || !APP_STATE.plans.length) return;
         const pick = APP_STATE.plans[Math.floor(Math.random() * APP_STATE.plans.length)];
         APP_STATE.selectedPlan = pick;
-        document.getElementById("rpm-img").src = pick.image_url;
+        document.getElementById("rpm-img").src = resolveImgUrl(pick.image_url);
         document.getElementById("rpm-title").textContent = pick.title;
         document.getElementById("rpm-desc").textContent = pick.description || "";
         document.getElementById("rpm-price").textContent = fmtMoney(pick.price);
@@ -3463,7 +3760,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       const plan = APP_STATE.plans.find((p) => p.id === planId);
       if (!plan) return;
       APP_STATE.selectedPlan = plan;
-      document.getElementById("pm-img").src = plan.image_url;
+      document.getElementById("pm-img").src = resolveImgUrl(plan.image_url);
       document.getElementById("pm-title").textContent = plan.title;
       document.getElementById("pm-desc").textContent = plan.description || "";
       document.getElementById("pm-price").textContent = fmtMoney(plan.price);
@@ -3500,7 +3797,6 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       }
     }
 
-    // Navigation & History
     function goTab(tabName) {
       APP_STATE.activeTab = tabName;
       APP_STATE.activeSubpage = null;
@@ -3582,7 +3878,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         { image_url: "https://ibb.co/3mRr9kRb" },
         { image_url: "https://ibb.co/MkCxWC28" },
       ];
-      track.innerHTML = list.map((b) => `<div class="slide-frame"><img src="${b.image_url}" alt="Banner" /></div>`).join("");
+      track.innerHTML = list.map((b) => `<div class="slide-frame"><img src="${resolveImgUrl(b.image_url)}" alt="Banner" /></div>`).join("");
       track.style.transform = `translateX(-${APP_STATE.sliderIndex * 100}%)`;
       dots.innerHTML = list
         .map((_, i) => `<button type="button" class="s-dot ${i === APP_STATE.sliderIndex ? "active" : ""}" onclick="setSlider(${i})"></button>`)
@@ -3609,7 +3905,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       for (let i = 0; i < 60; i++) {
         const name = names[i % names.length];
         const amt = amounts[i % amounts.length];
-        items.push(`<span class="ticker-item">● ${name} invested ${amt}</span>`);
+        items.push(`<span class="ticker-item"><span style="color:var(--green);">●</span> ${name} invested <strong style="color:var(--primary);">${amt}</strong></span>`);
       }
       const joined = items.join("");
       document.getElementById("ticker-track").innerHTML = joined + joined;
@@ -3628,18 +3924,18 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           <div class="plan-card slide-item">
             <div class="plan-top-row">
               <div>
-                <h3 style="margin:0;font-size:17px;">${p.title}</h3>
+                <h3 style="margin:0;font-size:17.5px;font-weight:800;">${p.title}</h3>
                 <div style="font-size:12.5px;color:var(--muted);margin-top:3px;">${p.description || ""}</div>
               </div>
               <span class="plan-badge">${p.badge_limit || ""}</span>
             </div>
             <div class="plan-img-box">
-              <img src="${p.image_url}" alt="${p.title}" />
+              <img src="${resolveImgUrl(p.image_url)}" alt="${p.title}" />
             </div>
             <div class="plan-stats">
               <div class="stat-pill"><div class="k">Investment Price</div><div class="v">${fmtMoney(p.price)}</div></div>
               <div class="stat-pill"><div class="k">Daily Return</div><div class="v" style="color:var(--green);">${fmtMoney(p.daily_income)}</div></div>
-              <div class="stat-pill"><div class="k">Total Return</div><div class="v">${fmtMoney(p.total_income)}</div></div>
+              <div class="stat-pill"><div class="k">Total Return</div><div class="v" style="color:var(--blue);">${fmtMoney(p.total_income)}</div></div>
               <div class="stat-pill"><div class="k">Duration</div><div class="v">${p.end_days} Days</div></div>
             </div>
             <button type="button" class="btn-primary btn-glow" onclick="openProductModal(${p.id})">Invest Now</button>
@@ -3666,10 +3962,10 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             <div class="card slide-item" style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
               <div>
                 <div style="font-weight:800;font-size:15px;">${t.title}</div>
-                <div style="font-size:13px;color:var(--green);font-weight:700;margin-top:3px;">Reward: +${fmtMoney(t.reward_amount)}</div>
+                <div style="font-size:13px;color:var(--green);font-weight:800;margin-top:3px;">Reward: +${fmtMoney(t.reward_amount)}</div>
               </div>
-              <button type="button" class="btn-primary" style="width:auto;padding:10px 14px;font-size:13px;" onclick="openTaskDetail(${t.id})">
-                ${isDone ? "Completed" : "View Task"}
+              <button type="button" class="${isDone ? "btn-green" : "btn-blue"}" style="width:auto;padding:10px 15px;font-size:13px;" onclick="openTaskDetail(${t.id})">
+                ${isDone ? "✓ Completed" : "View Task"}
               </button>
             </div>
           `;
@@ -3712,7 +4008,6 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       }
     }
 
-    // Recharge & QR
     function setRechargeAmount(amt, btnEl) {
       document.getElementById("rec-amt-inp").value = amt;
       document.querySelectorAll("#page-recharge .preset-btn").forEach((b) => b.classList.remove("active"));
@@ -3795,7 +4090,6 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       }
     }
 
-    // Withdrawal & Payment Methods
     function openAddPaymentPopup(editObj = null) {
       document.getElementById("pm-edit-id").value = editObj ? editObj.id : "";
       const type = editObj ? editObj.type : "UPI";
@@ -3898,7 +4192,6 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       }
     }
 
-    // Daily Bonus & Gift Codes
     async function doDailyClaim() {
       try {
         const res = await runWithActionPopup("Claiming Bonus...", "Bonus Claimed!", async () => {
@@ -3986,7 +4279,6 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       }
     }
 
-    // Admin Functions
     async function submitAdminLogin() {
       const admin_id = document.getElementById("adm-id-inp").value.trim();
       const password = document.getElementById("adm-pass-inp").value;
@@ -4028,24 +4320,22 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       document.getElementById("adm-support-url").value = cfg.telegram_support_url || "";
       document.getElementById("adm-gift-url").value = cfg.gift_channel_url || "";
 
-      // Render 5 tasks
       document.getElementById("adm-tasks-list").innerHTML = (j.tasks || [])
         .map(
           (t) => `
-          <div style="border:1px solid var(--border);border-radius:14px;padding:12px;margin-bottom:10px;background:var(--bg);">
+          <div style="border:1.5px solid var(--border);border-radius:14px;padding:12px;margin-bottom:10px;background:var(--bg);">
             <div style="font-weight:800;margin-bottom:8px;">Task #${t.id}</div>
             <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;">
               <input id="adm-t-title-${t.id}" class="inp" value="${t.title}" placeholder="Task Title" />
               <input id="adm-t-rew-${t.id}" type="number" class="inp" value="${t.reward_amount}" placeholder="Reward ₹" />
               <input id="adm-t-url-${t.id}" class="inp" value="${t.action_link}" placeholder="Telegram Bot URL" />
-              <button type="button" class="btn-primary" onclick="adminUpdateTask(${t.id})">Save Task</button>
+              <button type="button" class="btn-blue" onclick="adminUpdateTask(${t.id})">Save Task</button>
             </div>
           </div>
         `
         )
         .join("");
 
-      // Recharge table
       document.getElementById("adm-rec-tbody").innerHTML = (j.recharges || [])
         .map(
           (r) => `
@@ -4069,7 +4359,6 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         )
         .join("");
 
-      // Withdraw table
       document.getElementById("adm-wd-tbody").innerHTML = (j.withdrawals || [])
         .map(
           (w) => `
@@ -4092,7 +4381,6 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         )
         .join("");
 
-      // Users table
       document.getElementById("adm-users-tbody").innerHTML = (j.users || [])
         .map(
           (u) => `
@@ -4244,14 +4532,16 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       document.getElementById("home-brand-title").textContent = cfg.site_name || "Kit Kat Rewards";
       document.getElementById("welcome-title").textContent = "Welcome to " + (cfg.site_name || "Kit Kat Rewards");
       if (cfg.logo_url) {
-        document.getElementById("auth-logo").src = cfg.logo_url;
-        document.getElementById("welcome-logo").src = cfg.logo_url;
+        const resolvedLogo = resolveImgUrl(cfg.logo_url);
+        document.getElementById("auth-logo").src = resolvedLogo;
+        document.getElementById("welcome-logo").src = resolvedLogo;
+        document.getElementById("home-top-logo").src = resolvedLogo;
       }
       if (cfg.auth_bg_url) {
-        document.getElementById("auth-screen").style.backgroundImage = `url('${cfg.auth_bg_url}')`;
+        document.getElementById("auth-screen").style.backgroundImage = `url('${resolveImgUrl(cfg.auth_bg_url)}')`;
       }
       if (cfg.bonus_banner_url) {
-        document.getElementById("bonus-banner-img").src = cfg.bonus_banner_url;
+        document.getElementById("bonus-banner-img").src = resolveImgUrl(cfg.bonus_banner_url);
       }
       document.getElementById("bonus-amt-heading").textContent = `Claim Daily Bonus (+${fmtMoney(cfg.daily_bonus_amount || 15)})`;
       document.getElementById("support-tg-link").href = cfg.telegram_support_url || "https://t.me";
@@ -4273,17 +4563,16 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       }
 
       const u = APP_STATE.user;
-      const initials = (u.username || "KK").slice(0, 2).toUpperCase();
+      const pfpUri = u.avatar_url ? resolveImgUrl(u.avatar_url) : generateUserAvatarDataUri(u.uid + "_" + u.username);
       document.getElementById("home-username").textContent = u.username;
       document.getElementById("home-avail-fund").textContent = fmtMoney(u.available_fund);
-      document.getElementById("home-avatar-text").textContent = initials;
+      document.getElementById("home-avatar-img").src = pfpUri;
 
       renderSlider();
       renderTicker();
       renderPlans();
       renderTasks();
 
-      // Income tab
       document.getElementById("inc-total-income").textContent = fmtMoney(u.income_balance);
       document.getElementById("inc-total-invested").textContent = fmtMoney(u.total_invested);
       document.getElementById("orders-container").innerHTML = APP_STATE.orders.length
@@ -4304,7 +4593,6 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             .join("")
         : `<div class="card" style="color:var(--muted);font-size:13px;">No purchased plans yet.</div>`;
 
-      // Refer tab
       const refCnt = u.referrals_count || 0;
       const milestoneCnt = Number(cfg.referral_milestone_count || 10);
       const pct = Math.min(100, Math.round(((refCnt % milestoneCnt) / milestoneCnt) * 100));
@@ -4315,11 +4603,18 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       document.getElementById("ref-code-box").value = u.referral_code;
       document.getElementById("ref-link-box").value = `${window.location.origin}/?ref=${u.referral_code}`;
       document.getElementById("ref-list-box").innerHTML = (u.referrals || []).length
-        ? u.referrals.map((r) => `<div style="padding:6px 0;border-bottom:1px solid var(--border);">${r.username} • ${r.mobile_masked} • ${r.joined_at}</div>`).join("")
+        ? u.referrals
+            .map(
+              (r) => `
+              <div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--border);">
+                <img src="${generateUserAvatarDataUri(r.uid + "_" + r.username)}" alt="Ref" style="width:32px;height:32px;border-radius:50%;" />
+                <div><strong>${r.username}</strong> • ${r.mobile_masked} • ${r.joined_at}</div>
+              </div>`
+            )
+            .join("")
         : "No referrals yet.";
 
-      // Profile tab
-      document.getElementById("prof-avatar-text").textContent = initials;
+      document.getElementById("prof-avatar-img").src = pfpUri;
       document.getElementById("prof-username").textContent = u.username;
       document.getElementById("prof-uid").textContent = u.uid;
       document.getElementById("prof-mobile").textContent = u.mobile;
@@ -4327,12 +4622,10 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       document.getElementById("prof-income").textContent = fmtMoney(u.income_balance);
       document.getElementById("set-username-inp").value = u.username;
 
-      // Recharge page
       document.getElementById("rec-avail-bal").textContent = fmtMoney(u.available_fund);
       document.getElementById("rec-payee-name").textContent = cfg.upi_payee_name || "Kit Kat Rewards";
       document.getElementById("rec-min-dep").textContent = cfg.min_deposit || 220;
 
-      // Withdraw page
       document.getElementById("wd-inc-bal").textContent = fmtMoney(u.income_balance);
       document.getElementById("wd-min-lbl").textContent = cfg.min_withdrawal || 150;
       const methods = u.saved_methods || [];
@@ -4341,7 +4634,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             .map((m) => {
               const isSel = m.id === u.selected_method_id;
               return `
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px;border:1px solid ${isSel ? "var(--primary)" : "var(--border)"};border-radius:12px;margin-bottom:8px;background:var(--bg);">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px;border:1.5px solid ${isSel ? "var(--primary)" : "var(--border)"};border-radius:12px;margin-bottom:8px;background:var(--bg);">
                   <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;cursor:pointer;flex:1;">
                     <input type="radio" name="wd-pm-radio" ${isSel ? "checked" : ""} onchange="selectSavedMethod('${m.id}')" />
                     <span>${m.summary}</span>
@@ -4353,7 +4646,6 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             .join("")
         : `<div style="font-size:13px;color:var(--muted);">No payment method added yet.</div>`;
 
-      // Recharge history
       const approvedRecs = APP_STATE.recharges.filter((r) => r.status === "Approved").reduce((s, r) => s + Number(r.amount || 0), 0);
       document.getElementById("rech-approved-sum").textContent = fmtMoney(approvedRecs);
       document.getElementById("rech-req-count").textContent = APP_STATE.recharges.length;
@@ -4373,7 +4665,6 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             .join("")
         : `<div class="card" style="color:var(--muted);font-size:13px;">No recharge history yet.</div>`;
 
-      // Withdrawal history
       const approvedWds = APP_STATE.withdrawals.filter((w) => w.status === "Approved").reduce((s, w) => s + Number(w.amount || 0), 0);
       document.getElementById("wdh-approved-sum").textContent = fmtMoney(approvedWds);
       document.getElementById("wdh-req-count").textContent = APP_STATE.withdrawals.length;
@@ -4393,7 +4684,6 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             .join("")
         : `<div class="card" style="color:var(--muted);font-size:13px;">No withdrawal history yet.</div>`;
 
-      // Bonus & Gift history
       document.getElementById("bonus-history-box").innerHTML = APP_STATE.bonuses.length
         ? APP_STATE.bonuses.map((b) => `<div style="padding:7px 0;border-bottom:1px solid var(--border);font-size:13px;">+${fmtMoney(b.amount)} • ${b.created_at}</div>`).join("")
         : `<div style="font-size:13px;color:var(--muted);">No bonus claims yet.</div>`;
